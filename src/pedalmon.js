@@ -23,7 +23,7 @@ function describe(e) {
     return { what: 'Mensaje MIDI', detail: hex(e.data) };
   }
   if (e.type === 'unsolicited') return { what: `Aviso de la pedalera (orden ${e.cmd.toString(16).padStart(2, '0')})`, detail: hex(e.payload) };
-  if (e.type === 'footswitch') return { what: `Footswitch ${e.fs} pisado`, detail: e.scene != null ? `→ Escena ${e.scene + 1}` : (e.on ? 'sección encendida' : 'sección apagada') };
+  if (e.type === 'footswitch') return { what: `Footswitch ${e.fs} pisado`, detail: e.scene != null ? `→ Escena ${e.scene}` : (e.on ? 'sección encendida' : 'sección apagada') };
   if (e.type === 'status') return { what: 'Cambió el estado de la pedalera', detail: e.text };
   return { what: e.type, detail: '' };
 }

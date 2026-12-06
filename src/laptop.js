@@ -48,15 +48,16 @@ const LT_BOOLS = ['gateOn', 'pedalOn', 'ampOn', 'cabOn'];
 // 3 escenas; cada una es un sonido completo (modelos, IR, ajustes y orden). Los footswitches
 // A, B y C de la pedalera cambian a la escena 1, 2 y 3. Los modelos e IR viven como archivos
 // en la biblioteca de CubeRig y el motor los tiene todos cargados: el cambio es instantáneo.
-export const SCENE_N = 3;
+export const SCENE_N = 3;      // escenas por banco (una por footswitch)
+const MAX_BANKS = 20;
 const FS_LETTERS = ['A', 'B', 'C'];
 const DEF_P = { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function loadScenes() {
   const sc = ld('cuberig.lt.scenes', null);
-  if (sc && Array.isArray(sc.list) && sc.list.length === SCENE_N) {
+  if (sc && Array.isArray(sc.list) && sc.list.length >= SCENE_N && sc.list.length % SCENE_N === 0) {
     sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; if (!validOrder(x.order)) x.order = [...MOVABLE]; });
-    sc.active = Math.min(SCENE_N - 1, Math.max(0, sc.active | 0));
+    sc.active = Math.min(sc.list.length - 1, Math.max(0, sc.active | 0));
     return sc;
   }
   // Primera vez: lo que había (un solo sonido) pasa a ser la escena 1 y se copia en las otras dos.
@@ -83,6 +84,10 @@ const S = {
 };
 // p, order, amp, pedal y cab son siempre los de la escena que suena.
 const cur = () => S.sc.list[S.sc.active];
+// Bancos: grupos de 3 escenas (A, B, C). La escena i es la letra i % 3 del banco i / 3.
+const banks = () => S.sc.list.length / SCENE_N;
+const bankOf = (i) => Math.floor(i / SCENE_N);
+const sceneLabel = (i) => `${bankOf(i) + 1}${FS_LETTERS[i % SCENE_N]}`;
 for (const k of ['p', 'order', 'amp', 'pedal', 'cab']) Object.defineProperty(S, k, { get: () => cur()[k], set: (v) => { cur()[k] = v; } });
 const irSamples = new Map();   // clave de IR → muestras (para dibujar la curva)
 const saveScenes = () => { const { needsMigration, ...rest } = S.sc; sv('cuberig.lt.scenes', rest); };
@@ -132,12 +137,38 @@ function applyScene() {
 function prune() { const { nam, ir } = usedKeys(); send({ cmd: 'keep', nam: [...nam.keys()], ir: [...ir.keys()] }); }
 
 export function setScene(i, why) {
-  if (!(i >= 0 && i < SCENE_N)) return;
+  if (!(Number.isInteger(i) && i >= 0 && i < S.sc.list.length)) return;
   const changed = i !== S.sc.active;
   S.sc.active = i; saveScenes();
   applyScene();
   if (S.mode === 'laptop') { paintScenes(); paintChain(); renderDetail(); }
-  if (changed || why === 'footswitch') showScene(why);
+  if (changed || why === 'footswitch' || why === 'bank') showScene(why);
+}
+// Footswitch k: cambia a esa letra del banco actual; si ya suena, pasa al banco siguiente (y del último al primero).
+export function footswitch(k) {
+  const a = S.sc.active, b = bankOf(a);
+  if (k === a % SCENE_N && banks() > 1) setScene(((b + 1) % banks()) * SCENE_N + k, 'bank');
+  else setScene(b * SCENE_N + k, 'footswitch');
+}
+function goBank(d) { const n = banks(); setScene((((bankOf(S.sc.active) + d) % n + n) % n) * SCENE_N + (S.sc.active % SCENE_N), 'bank'); }
+function addBank() {
+  if (banks() >= MAX_BANKS) { toast(`Como mucho ${MAX_BANKS} bancos`, true); return; }
+  // El banco nuevo empieza como copia del actual, para retocarlo en lugar de empezar de cero.
+  const b = bankOf(S.sc.active), n = S.sc.list.length;
+  const add = S.sc.list.slice(b * SCENE_N, b * SCENE_N + SCENE_N).map((x, j) => ({ ...clone(x), name: `Escena ${n + j + 1}` }));
+  S.sc.list.push(...add);
+  setScene(n + (S.sc.active % SCENE_N), 'bank');
+  toast(`Banco ${banks()} creado (copia del banco ${b + 1})`);
+}
+function removeBank() {
+  if (banks() < 2) return;
+  const b = bankOf(S.sc.active);
+  if (!confirm(`¿Quitar el banco ${b + 1} y sus 3 escenas?`)) return;
+  const k = S.sc.active % SCENE_N;
+  S.sc.list.splice(b * SCENE_N, SCENE_N);
+  S.sc.active = -1;
+  setScene(Math.min(b, banks() - 1) * SCENE_N + k, 'bank');
+  prune();
 }
 function copyScene(from, to) {
   if (from === to) return;
@@ -375,7 +406,7 @@ export const laptopRemote = {
     blocks: Object.fromEntries(BLOCKS.map((b) => [b.id, { name: b.name, loaded: b.id === 'input' || b.id === 'eq' || !!S[b.id], model: blockName(b.id), on: isOn(b) }])),
     meter: S.running ? { in: Math.round(S.meter.in), out: Math.round(S.meter.out), gate: !!S.meter.gate } : null,
     latency: S.running ? latencyText() : '',
-    scenes: { active: S.sc.active, names: S.sc.list.map((x) => x.name), footswitches: dev.fsWatch.running && dev.state.connected },
+    scenes: { active: S.sc.active, size: SCENE_N, names: S.sc.list.map((x) => x.name), footswitches: dev.fsWatch.running && dev.state.connected },
   }),
   apply(c) {
     if (c.t === 'lt.set' && LT_RANGES[c.k] && Number.isFinite(c.v)) {
@@ -384,6 +415,7 @@ export const laptopRemote = {
       setP(c.k, c.v); paintChain();
     } else if (c.t === 'lt.order') setOrder(c.order);
     else if (c.t === 'lt.scene' && Number.isInteger(c.i)) { setScene(c.i, 'phone'); return; }
+    else if (c.t === 'lt.bank' && (c.d === 1 || c.d === -1)) { if (banks() > 1) goBank(c.d); return; }
     else if (c.t === 'lt.power') { if (S.running) stopAudio(); else if (!S.starting) startAudio(); return; }
     else return;
     if (S.mode === 'laptop') schedulePaint();
@@ -473,12 +505,18 @@ function renderDetail() {
 function paintScenes() {
   const t = $('#lt-scenes'); if (!t) return;
   const fs = dev.fsWatch.running && dev.state.connected;
-  t.innerHTML = S.sc.list.map((x, i) => `<button type="button" role="tab" class="preset scene${i === S.sc.active ? ' on' : ''}" data-scene="${i}" aria-selected="${i === S.sc.active}" title="Doble clic para cambiar el nombre · en la pedalera: footswitch ${FS_LETTERS[i]}">
-    <b>${i + 1}</b><span>${esc(x.name)}</span><i class="fs-key${fs ? ' live' : ''}" aria-label="Footswitch ${FS_LETTERS[i]}">${FS_LETTERS[i]}</i></button>`).join('');
+  const b = bankOf(S.sc.active), nb = banks(), from = b * SCENE_N;
+  const tabs = S.sc.list.slice(from, from + SCENE_N).map((x, j) => {
+    const i = from + j, on = i === S.sc.active;
+    return `<button type="button" role="tab" class="preset scene${on ? ' on' : ''}" data-scene="${i}" aria-selected="${on}" title="Doble clic para cambiar el nombre · en la pedalera: footswitch ${FS_LETTERS[j]}${on && nb > 1 ? ' (pisarlo otra vez pasa al banco siguiente)' : ''}">
+    <i class="fs-key${fs ? ' live' : ''}" aria-label="Footswitch ${FS_LETTERS[j]}">${FS_LETTERS[j]}</i><span>${esc(x.name)}</span></button>`;
+  }).join('');
+  t.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>‹</button><span><small>Banco</small><b>${b + 1}</b><small>de ${nb}</small></span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>›</button></div>${tabs}`;
   const a = $('#lt-scene-actions');
-  a.innerHTML = `<span class="lt-fs-state">${fs ? '<i class="dot on"></i>Footswitches A · B · C activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
-    <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Copiar escena…</button>
-    <div class="menu" hidden>${S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${esc(x.name)}</button>`)).join('')}</div></div>`;
+  const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${sceneLabel(i)} · ${esc(x.name)}</button>`)).join('');
+  a.innerHTML = `<span class="lt-fs-state">${fs ? `<i class="dot on"></i>Footswitches activos${nb > 1 ? ' · repisa para cambiar de banco' : ''}` : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
+    <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Bancos y copias…</button>
+    <div class="menu" hidden><button type="button" data-bankop="add">Añadir banco</button>${nb > 1 ? `<button type="button" data-bankop="del">Quitar el banco ${b + 1}</button>` : ''}<hr>${others}</div></div>`;
 }
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
 let sceneT = 0;
@@ -486,12 +524,15 @@ function showScene(why) {
   let el = $('#scene-flash');
   if (!el) { el = document.createElement('div'); el.id = 'scene-flash'; el.className = 'scene-flash'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
   const i = S.sc.active;
-  el.innerHTML = `<small>${why === 'footswitch' ? 'Footswitch ' + FS_LETTERS[i] : 'Escena'}</small><b>${i + 1} · ${esc(cur().name)}</b>`;
+  const k = FS_LETTERS[i % SCENE_N], nb = banks();
+  const top = why === 'footswitch' || why === 'bank' ? `Footswitch ${k}${nb > 1 ? ` · Banco ${bankOf(i) + 1}` : ''}` : nb > 1 ? `Banco ${bankOf(i) + 1}` : 'Escena';
+  el.innerHTML = `<small>${top}</small><b>${nb > 1 ? sceneLabel(i) : k} · ${esc(cur().name)}</b>`;
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(sceneT); sceneT = setTimeout(() => el.classList.remove('show'), 1400);
 }
 function initScenes() {
   $('#lt-scenes').addEventListener('click', (e) => {
+    const nav = e.target.closest('[data-bank]'); if (nav) { goBank(+nav.dataset.bank); return; }
     const b = e.target.closest('[data-scene]'); if (!b || b.querySelector('input')) return;
     setScene(+b.dataset.scene, 'click');
   });
@@ -508,11 +549,12 @@ function initScenes() {
     const m = $('#lt-scene-actions .menu');
     if (e.target.closest('[data-act="copy"]')) { m.hidden = !m.hidden; return; }
     const c = e.target.closest('[data-copy]'); if (c) { m.hidden = true; copyScene(S.sc.active, +c.dataset.copy); }
+    const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else removeBank(); }
   });
   document.addEventListener('pointerdown', (e) => { const m = $('#lt-scene-actions .menu'); if (m && !m.hidden && !e.target.closest('.menu-wrap')) m.hidden = true; });
   // Footswitches de la pedalera → escenas (solo en modo portátil).
   dev.onDevice((e) => {
-    if (e.type === 'footswitch' && S.mode === 'laptop') { const i = FS_LETTERS.indexOf(e.fs); e.scene = i; setScene(i, 'footswitch'); }
+    if (e.type === 'footswitch' && S.mode === 'laptop') { footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
     if (e.type === 'state') { dev.watchFootswitches(S.mode === 'laptop' && dev.state.connected); if (S.mode === 'laptop') paintScenes(); }
   });
 }

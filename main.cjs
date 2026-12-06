@@ -87,7 +87,8 @@ function createWindow() {
     backgroundColor: '#0c1f20',
     title: 'CubeRig',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
+    // Sin frenar temporizadores en segundo plano: los footswitches se vigilan aunque la ventana esté tapada o minimizada.
+    webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.loadURL('cuberig://app/index.html');
   mainWin = win;

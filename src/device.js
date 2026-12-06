@@ -194,20 +194,27 @@ export async function readStatus() {
 const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
 export const fsWatch = { running: false, polls: 0, fails: 0, last: null };
 export function watchFootswitches(on) {
-  if (on && !fsWatch.running) { fsWatch.running = true; fsWatch.last = null; fsLoop(); }
+  if (on && !fsWatch.running) { fsWatch.running = true; fsWatch.last = null; fsLoop(++fsGen); }
   else if (!on) fsWatch.running = false;
 }
-async function fsLoop() {
-  while (fsWatch.running) {
+// Cada lectura tarda ~22 ms. Se avisa en cuanto un byte cambia (sin esperar a leer los tres)
+// y se descansa poco entre vueltas: una pisada se detecta en ~50 ms de media.
+export const FS_PAUSE = 30;
+let fsGen = 0;
+async function fsLoop(gen) {
+  const last = {};
+  while (fsWatch.running && gen === fsGen) {
     if (state.connected) {
       try {
-        const v = {};
-        for (const [k, a] of Object.entries(FS_ADDR)) v[k] = (await exclusive(() => read(4, a, 1, 900)))[0];
-        fsWatch.polls++;
-        if (fsWatch.last) for (const k of ['A', 'B', 'C']) if (v[k] !== fsWatch.last[k]) emit({ type: 'footswitch', fs: k, on: v[k] !== 0 });
-        fsWatch.last = v;
-      } catch (_) { fsWatch.fails++; fsWatch.last = null; await sleep(700); }
-    } else fsWatch.last = null;
-    await sleep(100);
+        for (const [k, a] of Object.entries(FS_ADDR)) {
+          if (!fsWatch.running || gen !== fsGen) break;
+          const v = (await exclusive(() => read(4, a, 1, 900)))[0];
+          if (k in last && v !== last[k]) emit({ type: 'footswitch', fs: k, on: v !== 0 });
+          last[k] = v;
+        }
+        fsWatch.polls++; fsWatch.last = { ...last };
+      } catch (_) { fsWatch.fails++; for (const k in last) delete last[k]; fsWatch.last = null; await sleep(700); }
+    } else { for (const k in last) delete last[k]; fsWatch.last = null; }
+    await sleep(state.connected ? FS_PAUSE : 300);
   }
 }

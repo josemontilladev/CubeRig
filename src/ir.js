@@ -210,3 +210,29 @@ export function toWav(samples, rate = IR_RATE) {
   for (let i = 0; i < n; i++) dv.setFloat32(44 + i * 4, samples[i], true);
   return b;
 }
+
+/**
+ * IR para el motor del portátil: 48 kHz, sin silencio inicial, cola recortada donde
+ * cae 60 dB (máx. 8192 muestras = 170 ms), final suave y energía 1 (volumen parejo entre IR).
+ */
+export function prepareCabIr(wav, maxTaps = 8192) {
+  let s = trimLead(resample(wav.samples, wav.rate, IR_RATE));
+  let total = 0; for (const v of s) total += v * v;
+  let acc = 0, end = s.length;
+  for (let i = 0; i < s.length; i++) { acc += s[i] * s[i]; if (acc >= total * 0.999999) { end = i + 1; break; } }
+  const n = Math.max(64, Math.min(maxTaps, end));
+  const out = new Float32Array(n); out.set(s.subarray(0, n));
+  const fade = Math.min(256, n >> 2);
+  for (let i = 0; i < fade; i++) out[n - fade + i] *= 0.5 + 0.5 * Math.cos(Math.PI * (i + 1) / fade);
+  let e = 0; for (const v of out) e += v * v;
+  const k = e > 0 ? 1 / Math.sqrt(e) : 1;
+  for (let i = 0; i < n; i++) out[i] *= k;
+  let kept = 0; for (let i = 0; i < n; i++) kept += s[i] * s[i];
+  return { samples: out, ms: n / IR_RATE * 1000, kept: total ? kept / total : 1, sourceRate: wav.rate };
+}
+export function floatsToBase64(f32) {
+  const u8 = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export function base64ToFloats(b64) { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Float32Array(u8.buffer); }

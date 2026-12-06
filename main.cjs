@@ -3,7 +3,9 @@
 // sonido USB (micrófono = entrada de guitarra). Solo se dan esos permisos.
 // La app se sirve desde cuberig://app/ (origen seguro): así el motor NAM (WebAssembly
 // en un AudioWorklet) puede cargar sus archivos, cosa que file:// no permite.
-const { app, BrowserWindow, session, shell, protocol, net } = require('electron');
+const { app, BrowserWindow, session, shell, protocol, net, ipcMain } = require('electron');
+const { spawn } = require('child_process');
+const readline = require('readline');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -14,15 +16,43 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'cuberig', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
+// ── Motor de audio nativo (bin/cuberig-engine.exe): se arranca al primer uso ──
+let mainWin = null, engine = null;
+const ENGINE = path.join(__dirname, 'bin', 'cuberig-engine.exe');
+const toWin = (ev) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('engine:event', ev); };
+function ensureEngine() {
+  if (engine) return engine;
+  try {
+    engine = spawn(ENGINE, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  } catch (err) { toWin({ ev: 'error', where: 'spawn', message: err.message }); return null; }
+  readline.createInterface({ input: engine.stdout }).on('line', (l) => { try { toWin(JSON.parse(l)); } catch (_) {} });
+  engine.stderr.on('data', () => {});
+  engine.on('error', (err) => toWin({ ev: 'error', where: 'spawn', message: 'No se pudo abrir el motor de audio: ' + err.message }));
+  engine.on('exit', (code) => { engine = null; toWin({ ev: 'exit', code }); });
+  return engine;
+}
+const NL = String.fromCharCode(10);
+const write = (line) => { const e = ensureEngine(); if (e) e.stdin.write(line + NL); };
+ipcMain.on('engine:send', (_e, msg) => { if (msg && typeof msg === 'object' && typeof msg.cmd === 'string') write(JSON.stringify(msg)); });
+ipcMain.on('engine:nam', (_e, { slot, name, text }) => {
+  if (!['amp', 'pedal'].includes(slot) || typeof text !== 'string') return;
+  const t = text.trim();
+  if (!t.startsWith('{') || !t.endsWith('}')) { toWin({ ev: 'nam', slot, ok: false, name, message: 'El archivo no es un modelo .nam' }); return; }
+  write(`{"cmd":"nam","slot":${JSON.stringify(slot)},"name":${JSON.stringify(String(name || ''))},"model":${t.replace(/[\r\n]+/g, ' ')}}`);
+});
+app.on('before-quit', () => { if (engine) { try { engine.stdin.write('{"cmd":"quit"}' + NL); } catch (_) {} setTimeout(() => { try { engine?.kill(); } catch (_) {} }, 800); } });
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1320, height: 840, minWidth: 960, minHeight: 620,
     backgroundColor: '#0c1f20',
     title: 'CubeRig',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true },
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.loadURL('cuberig://app/index.html');
+  mainWin = win;
+  win.on('closed', () => { mainWin = null; });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 

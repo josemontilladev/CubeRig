@@ -7,6 +7,9 @@
 
 import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
 import * as dev from './device.js';
+import { knob as knobBase } from './knob.js';
+import { irGraph } from './irgraph.js';
+import { initLaptop } from './laptop.js';
 import { parseWav, prepareIr, livePayload, response, parseIrRecord, toWav } from './ir.js';
 
 const $ = (s) => document.querySelector(s);
@@ -28,45 +31,10 @@ const S = {
 const P = () => S.presets[S.cur];
 const dirty = () => S.presets.some((p, i) => JSON.stringify(encodePreset(p)) !== JSON.stringify(encodePreset(S.saved[i])));
 
-// ── Perilla ───────────────────────────────────────────────────────────────
-let kid = 0;
+// ── Perilla (de la pedalera) ──────────────────────────────────────────────
 function knob({ key, label, onInput }) {
   const p = PARAMS[key];
-  const el = document.createElement('div');
-  el.className = 'knob'; el.tabIndex = 0;
-  el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
-  el.setAttribute('aria-valuemin', p.min); el.setAttribute('aria-valuemax', p.max);
-  const id = 'capg' + (++kid);
-  el.innerHTML = `<svg viewBox="0 0 70 70" aria-hidden="true"><defs><radialGradient id="${id}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#5b6066"/><stop offset="1" stop-color="#1b1e21"/></radialGradient></defs>
-    <path class="trk" d=""/><path class="arc" d=""/><circle cx="35" cy="35" r="20" fill="url(#${id})"/><line class="ptr" x1="35" y1="35" x2="35" y2="19"/></svg><b></b><small>${esc(label)}</small>`;
-  const A0 = -135, A1 = 135, R = 29;
-  const pt = (a) => { const r = (a - 90) * Math.PI / 180; return [35 + R * Math.cos(r), 35 + R * Math.sin(r)]; };
-  const arc = (a0, a1) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
-  el.querySelector('.trk').setAttribute('d', arc(A0, A1));
-  let val = p.min;
-  const paint = () => {
-    const t = (val - p.min) / (p.max - p.min || 1), a = A0 + t * (A1 - A0);
-    el.querySelector('.arc').setAttribute('d', t > 0.001 ? arc(A0, a) : '');
-    el.querySelector('.ptr').setAttribute('transform', `rotate(${a} 35 35)`);
-    el.querySelector('b').textContent = key === 'mod' ? modLabel(val) : val;
-    el.setAttribute('aria-valuenow', val);
-  };
-  const set = (v, emit) => { const nv = clampParam(key, v); if (nv === val) return; val = nv; paint(); if (emit) onInput(val); };
-  const svg = el.querySelector('svg');
-  svg.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); svg.setPointerCapture(e.pointerId);
-    const y0 = e.clientY, v0 = val, range = p.max - p.min;
-    const move = (ev) => set(v0 + ((y0 - ev.clientY) / (ev.shiftKey ? 600 : 160)) * range, true);
-    const up = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); };
-    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
-  });
-  el.addEventListener('wheel', (e) => { e.preventDefault(); set(val + (e.deltaY < 0 ? 1 : -1), true); }, { passive: false });
-  el.addEventListener('keydown', (e) => {
-    const st = Math.max(1, Math.round((p.max - p.min) / 20));
-    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); set(val + (e.shiftKey ? 1 : st), true); }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); set(val - (e.shiftKey ? 1 : st), true); }
-  });
-  return { el, set: (v) => { val = clampParam(key, v); paint(); } };
+  return knobBase({ label, onInput, spec: { min: p.min, max: p.max, fmt: key === 'mod' ? modLabel : undefined, center: key === 'mod' ? 7.5 : undefined } });
 }
 
 // ── Cambios ───────────────────────────────────────────────────────────────
@@ -130,7 +98,7 @@ function drawCables() {
   const board = $('#board'), svg = $('#cables');
   const br = board.getBoundingClientRect();
   const nodes = [...$('#chain').children];
-  const W = board.scrollWidth, H = board.scrollHeight;
+  const ch = $('#chain'), W = Math.max(board.clientWidth, ch.offsetWidth), H = Math.max(board.clientHeight, ch.offsetHeight);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
   let d = '';
   for (let i = 0; i < nodes.length - 1; i++) {
@@ -156,21 +124,6 @@ $('#chain').addEventListener('click', (e) => {
 // ── IR importada ──────────────────────────────────────────────────────────
 const cabLabel = () => (S.ir?.onPedal ? S.ir.name : CABS[P().ir]);
 const shortName = (n) => n.replace(/\.wav$/i, '').slice(0, 28);
-
-function irGraph(samples) {
-  // Respuesta en frecuencia (40 Hz–20 kHz, 0 a −42 dB) y la forma de onda debajo.
-  const W = 520, H = 112, top = 6, bot = 20, R = response(samples, 140);
-  const x = (f) => (Math.log(f / 40) / Math.log(20000 / 40)) * W;
-  const y = (db) => top + Math.min(1, Math.max(0, -db / 42)) * (H - top - bot);
-  const line = R.map((o, i) => `${i ? 'L' : 'M'}${x(o.f).toFixed(1)} ${y(o.db).toFixed(1)}`).join(' ');
-  const grid = [100, 1000, 10000].map((f) => `<line x1="${x(f)}" x2="${x(f)}" y1="${top}" y2="${H - bot}"/><text x="${x(f) + 4}" y="${H - 8}">${f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz'}</text>`).join('')
-    + [-12, -24, -36].map((d) => `<line x1="0" x2="${W}" y1="${y(d)}" y2="${y(d)}"/>`).join('');
-  let peak = 0; for (const v of samples) peak = Math.max(peak, Math.abs(v));
-  const wv = Array.from(samples, (v, i) => `${i ? 'L' : 'M'}${(i / (samples.length - 1) * W).toFixed(1)} ${(22 - (v / (peak || 1)) * 20).toFixed(1)}`).join(' ');
-  return `<svg class="irg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Respuesta en frecuencia de la IR"><g class="grid">${grid}</g>
-      <path class="fill" d="${line} L${W} ${H - bot} L0 ${H - bot} Z"/><path class="curve" d="${line}"/></svg>
-    <svg class="irw" viewBox="0 0 ${W} 44" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="${W}" y1="22" y2="22"/><path d="${wv}"/></svg>`;
-}
 
 function irPanelHtml() {
   const ir = S.ir;
@@ -238,7 +191,7 @@ async function sendIr() {
 $('#ir-file').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadIrFile(f); });
 // Arrastrar un WAV a la ventana también lo carga.
 window.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault(); });
-window.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); if (/\.wav$/i.test(f.name)) loadIrFile(f); else toast('Arrastra un archivo .wav', true); });
+window.addEventListener('drop', (e) => { if (document.body.classList.contains('mode-laptop')) return; const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); if (/\.wav$/i.test(f.name)) loadIrFile(f); else toast('Arrastra un archivo .wav', true); });
 
 // ── Panel del efecto ──────────────────────────────────────────────────────
 function renderDetail() {
@@ -365,5 +318,6 @@ dev.onDevice((e) => {
 
 function renderAll() { renderPresets(); renderChain(); renderDetail(); paintDirty(); }
 renderAll(); paintStatus();
+initLaptop({ toast });
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();

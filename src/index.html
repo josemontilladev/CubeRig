@@ -10,6 +10,10 @@
 <body>
   <header class="top">
     <div class="brand"><span class="brand-a">Cube</span><span class="brand-b">Rig</span><em>beta</em></div>
+    <div class="modes" role="tablist" aria-label="Dónde se hace el sonido">
+      <button type="button" class="mode" data-mode="pedal" role="tab" title="El sonido lo hace la Cube Baby; CubeRig edita sus presets">Pedalera</button>
+      <button type="button" class="mode" data-mode="laptop" role="tab" title="El sonido lo hace el portátil con modelos NAM e IR; la Cube Baby hace de tarjeta de sonido">Portátil · NAM</button>
+    </div>
     <div class="status" id="status">
       <span class="dot" id="status-dot"></span>
       <span class="status-txt"><b id="status-name">Sin pedal</b><small id="status-sub">Modo demo</small></span>
@@ -42,6 +46,15 @@
   </main>
 
   <section class="detail" id="detail" aria-live="polite"></section>
+
+  <main class="laptop" id="laptop">
+    <div class="lt-top" id="lt-top"></div>
+    <div class="board lt-board" id="lt-board">
+      <svg class="cables" id="lt-cables" aria-hidden="true"></svg>
+      <div class="chain" id="lt-chain"></div>
+    </div>
+  </main>
+  <section class="detail lt-detail" id="lt-detail" aria-live="polite"></section>
 
   <footer class="foot">
     <button type="button" class="btn btn-ghost" id="btn-ir">Importar IR (WAV)…</button>

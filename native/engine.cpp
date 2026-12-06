@@ -1,0 +1,507 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// cuberig-engine: motor de audio nativo de CubeRig (Windows, WASAPI).
+//
+//   entrada (Cube Baby, mono) → ganancia → puerta de ruido → NAM pedal → NAM amp →
+//   IR de gabinete (FIR directo, sin latencia añadida) → filtros + EQ → volumen →
+//   limitador suave → salida estéreo
+//
+// Control por líneas JSON en stdin; eventos por líneas JSON en stdout.
+//   {"cmd":"devices"}
+//   {"cmd":"start","in":"<nombre>","out":"<nombre>","period":64,"exclusive":false}
+//   {"cmd":"stop"}
+//   {"cmd":"nam","slot":"amp"|"pedal","name":"…","model":{…contenido del .nam…}}
+//   {"cmd":"nam_clear","slot":"amp"|"pedal"}
+//   {"cmd":"ir","name":"…","rate":48000,"samples":"<base64 float32 LE>"}
+//   {"cmd":"ir_clear"}
+//   {"cmd":"set", "<clave>": valor, …}      (ver Params)
+//   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
+//   {"cmd":"quit"}
+//
+// Usa NeuralAmpModelerCore (MIT, Steven Atkinson) y miniaudio (dominio público / MIT-0).
+// ─────────────────────────────────────────────────────────────────────────────
+
+#define MINIAUDIO_IMPLEMENTATION
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
+#define MA_NO_GENERATION
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_ENGINE
+#define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#define MA_ENABLE_WASAPI
+#include "miniaudio.h"
+
+#include <windows.h>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "NAM/dsp.h"
+#include "NAM/get_dsp.h"
+#include "json.hpp"
+
+using json = nlohmann::json;
+static const double SR = 48000.0;
+static const double PI = 3.14159265358979323846;
+static const int MAXF = 4096;
+
+// ── Salida de eventos (stdout, una línea por evento) ─────────────────────────
+static std::mutex gOutMx;
+static void send(const json& j) {
+  std::lock_guard<std::mutex> lk(gOutMx);
+  std::string s = j.dump();
+  fwrite(s.data(), 1, s.size(), stdout);
+  fputc('\n', stdout);
+  fflush(stdout);
+}
+static void sendError(const std::string& where, const std::string& msg) { send({{"ev", "error"}, {"where", where}, {"message", msg}}); }
+
+// ── Utilidades DSP ───────────────────────────────────────────────────────────
+static inline float dbToLin(float db) { return std::pow(10.0f, db / 20.0f); }
+
+struct Biquad {
+  double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+  double z1 = 0, z2 = 0;
+  inline float run(float x) {
+    double y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return (float)y;
+  }
+  // Fórmulas del «Audio EQ Cookbook» (R. Bristow-Johnson).
+  void set(const char* type, double f, double q, double gainDb) {
+    double A = std::pow(10.0, gainDb / 40.0), w = 2 * PI * f / SR, c = std::cos(w), s = std::sin(w);
+    double al = s / (2 * q), B0, B1, B2, A0, A1, A2;
+    if (!strcmp(type, "hp")) { B0 = (1 + c) / 2; B1 = -(1 + c); B2 = (1 + c) / 2; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; }
+    else if (!strcmp(type, "lp")) { B0 = (1 - c) / 2; B1 = 1 - c; B2 = (1 - c) / 2; A0 = 1 + al; A1 = -2 * c; A2 = 1 - al; }
+    else if (!strcmp(type, "peak")) { B0 = 1 + al * A; B1 = -2 * c; B2 = 1 - al * A; A0 = 1 + al / A; A1 = -2 * c; A2 = 1 - al / A; }
+    else if (!strcmp(type, "ls")) {
+      double sq = 2 * std::sqrt(A) * al;
+      B0 = A * ((A + 1) - (A - 1) * c + sq); B1 = 2 * A * ((A - 1) - (A + 1) * c); B2 = A * ((A + 1) - (A - 1) * c - sq);
+      A0 = (A + 1) + (A - 1) * c + sq; A1 = -2 * ((A - 1) + (A + 1) * c); A2 = (A + 1) + (A - 1) * c - sq;
+    } else { // "hs"
+      double sq = 2 * std::sqrt(A) * al;
+      B0 = A * ((A + 1) + (A - 1) * c + sq); B1 = -2 * A * ((A - 1) + (A + 1) * c); B2 = A * ((A + 1) + (A - 1) * c - sq);
+      A0 = (A + 1) - (A - 1) * c + sq; A1 = 2 * ((A - 1) - (A + 1) * c); A2 = (A + 1) - (A - 1) * c - sq;
+    }
+    b0 = B0 / A0; b1 = B1 / A0; b2 = B2 / A0; a1 = A1 / A0; a2 = A2 / A0;
+  }
+  void copyCoefs(const Biquad& o) { b0 = o.b0; b1 = o.b1; b2 = o.b2; a1 = o.a1; a2 = o.a2; }
+};
+
+// IR de gabinete: FIR directo (cero latencia), historia duplicada para leer contigua.
+struct Fir {
+  std::vector<float> w;     // invertida: w[0] multiplica la muestra más antigua
+  std::vector<float> hist;  // 2·L
+  size_t L = 0, pos = 0;
+  explicit Fir(const std::vector<float>& ir) : L(ir.size()) {
+    w.resize(L);
+    for (size_t i = 0; i < L; i++) w[L - 1 - i] = ir[i];
+    hist.assign(2 * L, 0.0f);
+  }
+  inline float run(float x) {
+    hist[pos] = x; hist[pos + L] = x;
+    pos = (pos + 1) % L;
+    const float* h = &hist[pos];  // las L últimas, de la más antigua a la más nueva
+    const float* ww = w.data();
+    float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+    size_t i = 0;
+    for (; i + 4 <= L; i += 4) { a0 += ww[i] * h[i]; a1 += ww[i + 1] * h[i + 1]; a2 += ww[i + 2] * h[i + 2]; a3 += ww[i + 3] * h[i + 3]; }
+    for (; i < L; i++) a0 += ww[i] * h[i];
+    return (a0 + a1) + (a2 + a3);
+  }
+};
+
+// Modelo NAM listo para el hilo de audio.
+struct NamSlot {
+  std::unique_ptr<nam::DSP> dsp;
+  float trim = 1.0f;  // iguala sonoridad (−18 dB de referencia)
+  std::string name;
+};
+
+// ── Parámetros (los toca el hilo de control; el de audio los lee) ────────────
+struct Params {
+  std::atomic<float> inputDb{0}, gateDb{-62}, volumeDb{-6};
+  std::atomic<bool> gateOn{true}, pedalOn{true}, ampOn{true}, cabOn{true};
+  std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
+  std::atomic<bool> eqDirty{true};
+};
+
+// ── Estado del motor ────────────────────────────────────────────────────────
+struct Engine {
+  ma_context ctx{};
+  bool ctxOk = false;
+  ma_device dev{};
+  bool running = false;
+  Params p;
+
+  std::atomic<NamSlot*> pedal{nullptr}, amp{nullptr};
+  std::atomic<Fir*> cab{nullptr};
+  std::string cabName;
+
+  // Filtros (hilo de audio) y sus coeficientes nuevos (hilo de control).
+  Biquad lowCut, highCut, bass, mid, treble, presence;
+  Biquad nLowCut, nHighCut, nBass, nMid, nTreble, nPresence;
+  std::mutex eqMx;
+
+  // Estado del hilo de audio.
+  float gEnv = 0, gGain = 1; bool gOpen = true; int gHold = 0;
+  float sIn = 1, sVol = 0.5f, sCab = 1;
+  float limGain = 1;
+  std::vector<double> bufA, bufB;
+  std::vector<float> mono;
+
+  // Medidores.
+  std::atomic<float> peakIn{0}, peakOut{0}, cpu{0};
+  std::atomic<bool> gateOpenFlag{true};
+  std::atomic<int> xruns{0};
+  double blockUs = 0;
+
+  // Medición de latencia.
+  std::atomic<int> measureState{0};  // 0 no, 1 armado, 2 midiendo
+  std::vector<float> measureBuf;
+  size_t measurePos = 0;
+  std::atomic<long> measureResult{-1};
+} E;
+
+static void rebuildEq() {
+  Biquad lc, hc, b, m, t, pr;
+  bool cabOn = E.p.cabOn.load() && E.cab.load() != nullptr;
+  lc.set("hp", cabOn ? 70 : 20, 0.707, 0);
+  hc.set("lp", cabOn ? 9500 : 20000, 0.707, 0);
+  b.set("ls", 120, 0.707, E.p.bass.load());
+  m.set("peak", 750, 0.8, E.p.mid.load());
+  t.set("hs", 3200, 0.707, E.p.treble.load());
+  pr.set("peak", 5200, 1.1, E.p.presence.load());
+  std::lock_guard<std::mutex> lk(E.eqMx);
+  E.nLowCut = lc; E.nHighCut = hc; E.nBass = b; E.nMid = m; E.nTreble = t; E.nPresence = pr;
+  E.p.eqDirty = true;
+}
+
+static inline void runNam(NamSlot* s, double* in, double* out, int n) {
+  double* ip[1] = {in};
+  double* op[1] = {out};
+  s->dsp->process(ip, op, n);
+  for (int i = 0; i < n; i++) out[i] *= s->trim;
+}
+
+// ── Hilo de audio ────────────────────────────────────────────────────────────
+static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames) {
+  auto t0 = std::chrono::steady_clock::now();
+  float* out = (float*)pOut;
+  const float* in = (const float*)pIn;
+  const int outCh = (int)d->playback.channels, inCh = (int)d->capture.channels;
+
+  // Medición de latencia: un clic y se busca cuándo vuelve por la entrada.
+  int ms = E.measureState.load();
+  if (ms) {
+    for (ma_uint32 i = 0; i < frames; i++) {
+      float x = in ? in[i * inCh] : 0.0f;
+      float y = 0;
+      if (ms == 1 && i < 8) y = (i % 2) ? -0.5f : 0.5f;
+      if (E.measurePos < E.measureBuf.size()) E.measureBuf[E.measurePos++] = x;
+      for (int c = 0; c < outCh; c++) out[i * outCh + c] = y;
+    }
+    if (ms == 1) E.measureState = 2;
+    if (E.measurePos >= E.measureBuf.size()) {
+      float peak = 0; for (float v : E.measureBuf) peak = std::max(peak, std::fabs(v));
+      long at = -1;
+      if (peak > 0.02f) for (size_t i = 0; i < E.measureBuf.size(); i++) if (std::fabs(E.measureBuf[i]) > peak * 0.3f) { at = (long)i; break; }
+      E.measureResult = at;
+      E.measureState = 0;
+    }
+    return;
+  }
+
+  // Coeficientes nuevos de EQ, si los hay (sin esperar nunca).
+  if (E.p.eqDirty.load() && E.eqMx.try_lock()) {
+    E.lowCut.copyCoefs(E.nLowCut); E.highCut.copyCoefs(E.nHighCut); E.bass.copyCoefs(E.nBass);
+    E.mid.copyCoefs(E.nMid); E.treble.copyCoefs(E.nTreble); E.presence.copyCoefs(E.nPresence);
+    E.p.eqDirty = false; E.eqMx.unlock();
+  }
+
+  const int n = (int)std::min<ma_uint32>(frames, MAXF);
+  const float inT = dbToLin(E.p.inputDb.load()), volT = dbToLin(E.p.volumeDb.load());
+  const bool gateOn = E.p.gateOn.load();
+  const float thOpen = dbToLin(E.p.gateDb.load()), thClose = thOpen * 0.5f;
+  const float envA = 1 - std::exp(-1.0f / (0.0005f * (float)SR)), envR = 1 - std::exp(-1.0f / (0.02f * (float)SR));
+  const float gA = 1 - std::exp(-1.0f / (0.001f * (float)SR)), gR = 1 - std::exp(-1.0f / (0.08f * (float)SR));
+  const float sm = 1 - std::exp(-1.0f / (0.01f * (float)SR));
+  float pkIn = E.peakIn.load(), pOutPk = E.peakOut.load();
+
+  // 1) entrada, ganancia y puerta
+  for (int i = 0; i < n; i++) {
+    float x = in ? in[i * inCh] : 0.0f;
+    float ax = std::fabs(x);
+    if (ax > pkIn) pkIn = ax;
+    E.sIn += (inT - E.sIn) * sm;
+    x *= E.sIn;
+    E.gEnv += (std::fabs(x) - E.gEnv) * (std::fabs(x) > E.gEnv ? envA : envR);
+    if (gateOn) {
+      if (E.gEnv > thOpen) { E.gOpen = true; E.gHold = (int)(0.05 * SR); }
+      else if (E.gEnv < thClose) { if (E.gHold > 0) E.gHold--; else E.gOpen = false; }
+      float tgt = E.gOpen ? 1.0f : 0.0f;
+      E.gGain += (tgt - E.gGain) * (tgt > E.gGain ? gA : gR);
+    } else E.gGain = 1;
+    E.bufA[i] = x * E.gGain;
+  }
+  E.gateOpenFlag = E.gGain > 0.5f;
+
+  // 2) NAM pedal y NAM amp
+  double* cur = E.bufA.data();
+  double* nxt = E.bufB.data();
+  NamSlot* ped = E.pedal.load();
+  if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n); std::swap(cur, nxt); }
+  NamSlot* am = E.amp.load();
+  if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n); std::swap(cur, nxt); }
+
+  // 3) gabinete, filtros, EQ, volumen y limitador
+  Fir* fir = E.cab.load();
+  const float cabT = (fir && E.p.cabOn.load()) ? 1.0f : 0.0f;
+  for (int i = 0; i < n; i++) {
+    float x = (float)cur[i];
+    E.sCab += (cabT - E.sCab) * sm;
+    if (fir) { float w = fir->run(x); x = x * (1 - E.sCab) + w * E.sCab; }
+    x = E.lowCut.run(x); x = E.highCut.run(x);
+    x = E.bass.run(x); x = E.mid.run(x); x = E.treble.run(x); x = E.presence.run(x);
+    E.sVol += (volT - E.sVol) * sm;
+    x *= E.sVol;
+    // Limitador: baja rápido si pasa de −1 dBFS, sube despacio. Y un recorte suave por si acaso.
+    float a = std::fabs(x) * E.limGain;
+    if (a > 0.89f) E.limGain *= 0.89f / a;
+    else E.limGain += (1 - E.limGain) * 0.0002f;
+    x *= E.limGain;
+    if (x > 0.98f) x = 0.98f + 0.02f * std::tanh((x - 0.98f) / 0.02f);
+    if (x < -0.98f) x = -0.98f + 0.02f * std::tanh((x + 0.98f) / 0.02f);
+    if (!std::isfinite(x)) x = 0;
+    float ax = std::fabs(x);
+    if (ax > pOutPk) pOutPk = ax;
+    for (int c = 0; c < outCh; c++) out[i * outCh + c] = x;
+  }
+  for (ma_uint32 i = n; i < frames; i++) for (int c = 0; c < outCh; c++) out[i * outCh + c] = 0;
+  E.peakIn = pkIn; E.peakOut = pOutPk;
+
+  double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+  double load = us / (frames / SR * 1e6);
+  float prev = E.cpu.load();
+  E.cpu = (float)std::max(load, prev * 0.98);
+}
+
+// ── Dispositivos ─────────────────────────────────────────────────────────────
+static bool ensureCtx() {
+  if (E.ctxOk) return true;
+  ma_backend backends[] = {ma_backend_wasapi};
+  ma_context_config cc = ma_context_config_init();
+  if (ma_context_init(backends, 1, &cc, &E.ctx) != MA_SUCCESS) { sendError("context", "No se pudo abrir el audio de Windows (WASAPI)"); return false; }
+  E.ctxOk = true;
+  return true;
+}
+
+static json listDevices() {
+  json j = {{"ev", "devices"}, {"playback", json::array()}, {"capture", json::array()}};
+  if (!ensureCtx()) return j;
+  ma_device_info *pb, *cp; ma_uint32 npb, ncp;
+  if (ma_context_get_devices(&E.ctx, &pb, &npb, &cp, &ncp) != MA_SUCCESS) return j;
+  for (ma_uint32 i = 0; i < npb; i++) j["playback"].push_back({{"name", pb[i].name}, {"default", (bool)pb[i].isDefault}});
+  for (ma_uint32 i = 0; i < ncp; i++) j["capture"].push_back({{"name", cp[i].name}, {"default", (bool)cp[i].isDefault}});
+  return j;
+}
+
+static bool findDevice(ma_device_type type, const std::string& name, ma_device_id* out) {
+  ma_device_info *pb, *cp; ma_uint32 npb, ncp;
+  if (ma_context_get_devices(&E.ctx, &pb, &npb, &cp, &ncp) != MA_SUCCESS) return false;
+  ma_device_info* list = type == ma_device_type_playback ? pb : cp;
+  ma_uint32 cnt = type == ma_device_type_playback ? npb : ncp;
+  for (ma_uint32 i = 0; i < cnt; i++) if (name == list[i].name) { *out = list[i].id; return true; }
+  for (ma_uint32 i = 0; i < cnt; i++) if (std::string(list[i].name).find(name) != std::string::npos) { *out = list[i].id; return true; }
+  return false;
+}
+
+static void stopAudio() {
+  if (!E.running) return;
+  ma_device_uninit(&E.dev);
+  E.running = false;
+  send({{"ev", "stopped"}});
+}
+
+static void resetModels(int maxBlock) {
+  for (auto* slot : {E.pedal.load(), E.amp.load()}) if (slot) slot->dsp->Reset(SR, maxBlock);
+}
+
+static bool startAudio(const json& c) {
+  stopAudio();
+  if (!ensureCtx()) return false;
+  ma_device_id inId, outId;
+  std::string inName = c.value("in", ""), outName = c.value("out", "");
+  bool haveIn = !inName.empty() && findDevice(ma_device_type_capture, inName, &inId);
+  bool haveOut = !outName.empty() && findDevice(ma_device_type_playback, outName, &outId);
+  if (!inName.empty() && !haveIn) { sendError("start", "No se encontró la entrada: " + inName); return false; }
+  if (!outName.empty() && !haveOut) { sendError("start", "No se encontró la salida: " + outName); return false; }
+
+  int period = c.value("period", 64);
+  bool exclusive = c.value("exclusive", false);
+  ma_device_config dc = ma_device_config_init(ma_device_type_duplex);
+  dc.sampleRate = (ma_uint32)SR;
+  dc.periodSizeInFrames = (ma_uint32)period;
+  dc.periods = (ma_uint32)c.value("periods", 2);
+  dc.performanceProfile = ma_performance_profile_low_latency;
+  dc.noPreSilencedOutputBuffer = MA_TRUE;
+  dc.noClip = MA_TRUE;
+  dc.capture.pDeviceID = haveIn ? &inId : nullptr;
+  dc.capture.format = ma_format_f32;
+  dc.capture.channels = 1;
+  dc.capture.shareMode = exclusive ? ma_share_mode_exclusive : ma_share_mode_shared;
+  dc.playback.pDeviceID = haveOut ? &outId : nullptr;
+  dc.playback.format = ma_format_f32;
+  dc.playback.channels = 2;
+  dc.playback.shareMode = exclusive ? ma_share_mode_exclusive : ma_share_mode_shared;
+  dc.wasapi.usage = ma_wasapi_usage_pro_audio;
+  dc.wasapi.noAutoConvertSRC = MA_TRUE;     // necesario para el modo de baja latencia compartido (IAudioClient3)
+  dc.wasapi.noDefaultQualitySRC = MA_TRUE;
+  dc.wasapi.noAutoStreamRouting = MA_TRUE;
+  dc.dataCallback = onAudio;
+
+  ma_result r = ma_device_init(&E.ctx, &dc, &E.dev);
+  if (r != MA_SUCCESS) {
+    sendError("start", std::string(exclusive ? "La tarjeta no acepta el modo exclusivo" : "No se pudo abrir la tarjeta de sonido") + " (" + ma_result_description(r) + ")");
+    return false;
+  }
+  int maxBlock = (int)std::max(E.dev.playback.internalPeriodSizeInFrames, E.dev.capture.internalPeriodSizeInFrames);
+  maxBlock = std::max(maxBlock, period) * 2;
+  resetModels(std::min(maxBlock, MAXF));
+  if (ma_device_start(&E.dev) != MA_SUCCESS) { ma_device_uninit(&E.dev); sendError("start", "No se pudo arrancar el audio"); return false; }
+  E.running = true;
+  const auto& pbI = E.dev.playback;
+  const auto& cpI = E.dev.capture;
+  send({{"ev", "started"},
+        {"rate", E.dev.sampleRate},
+        {"exclusive", exclusive},
+        {"outPeriod", pbI.internalPeriodSizeInFrames}, {"outPeriods", pbI.internalPeriods}, {"outRate", pbI.internalSampleRate},
+        {"inPeriod", cpI.internalPeriodSizeInFrames}, {"inPeriods", cpI.internalPeriods}, {"inRate", cpI.internalSampleRate},
+        {"in", cpI.name}, {"out", pbI.name},
+        {"estimateMs", (pbI.internalPeriodSizeInFrames * pbI.internalPeriods + cpI.internalPeriodSizeInFrames * cpI.internalPeriods) / SR * 1000.0}});
+  return true;
+}
+
+// ── Carga de modelos e IR (hilo de control) ──────────────────────────────────
+static void retireLater(NamSlot* old) { if (!old) return; std::thread([old] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); delete old; }).detach(); }
+static void retireLater(Fir* old) { if (!old) return; std::thread([old] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); delete old; }).detach(); }
+
+static void loadNam(const json& c) {
+  std::string slot = c.value("slot", "amp"), name = c.value("name", "");
+  try {
+    auto t0 = std::chrono::steady_clock::now();
+    auto s = std::make_unique<NamSlot>();
+    s->name = name;
+    s->dsp = nam::get_dsp(c.at("model"));
+    if (!s->dsp) throw std::runtime_error("modelo vacío");
+    double expected = s->dsp->GetExpectedSampleRate();
+    int maxBlock = E.running ? (int)std::max(E.dev.playback.internalPeriodSizeInFrames, E.dev.capture.internalPeriodSizeInFrames) * 2 : 1024;
+    s->dsp->Reset(SR, std::min(std::max(maxBlock, 128), MAXF));
+    double loud = s->dsp->HasLoudness() ? s->dsp->GetLoudness() : std::nan("");
+    if (std::isfinite(loud)) s->trim = (float)std::pow(10.0, std::clamp(-18.0 - loud, -24.0, 24.0) / 20.0);
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    NamSlot* old = (slot == "pedal" ? E.pedal : E.amp).exchange(s.release());
+    retireLater(old);
+    send({{"ev", "nam"}, {"slot", slot}, {"ok", true}, {"name", name}, {"loudness", std::isfinite(loud) ? json(loud) : json(nullptr)},
+          {"expectedRate", expected}, {"loadMs", ms}});
+  } catch (const std::exception& e) {
+    send({{"ev", "nam"}, {"slot", slot}, {"ok", false}, {"name", name}, {"message", e.what()}});
+  }
+}
+
+static std::vector<uint8_t> b64decode(const std::string& s) {
+  static int T[256]; static bool init = false;
+  if (!init) { for (int& v : T) v = -1; const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for (int i = 0; i < 64; i++) T[(uint8_t)a[i]] = i; init = true; }
+  std::vector<uint8_t> out; out.reserve(s.size() * 3 / 4);
+  int val = 0, bits = -8;
+  for (uint8_t ch : s) { if (T[ch] < 0) continue; val = (val << 6) + T[ch]; bits += 6; if (bits >= 0) { out.push_back((uint8_t)((val >> bits) & 0xFF)); bits -= 8; } }
+  return out;
+}
+
+static void loadIr(const json& c) {
+  auto bytes = b64decode(c.value("samples", ""));
+  size_t n = bytes.size() / 4;
+  if (n == 0 || n > 48000) { send({{"ev", "ir"}, {"ok", false}, {"message", "IR vacía o demasiado larga"}}); return; }
+  std::vector<float> ir(n);
+  memcpy(ir.data(), bytes.data(), n * 4);
+  Fir* f = new Fir(ir);
+  E.cabName = c.value("name", "");
+  retireLater(E.cab.exchange(f));
+  rebuildEq();
+  send({{"ev", "ir"}, {"ok", true}, {"name", E.cabName}, {"taps", n}});
+}
+
+static void setParams(const json& c) {
+  auto f = [&](const char* k, std::atomic<float>& a) { if (c.contains(k)) a = c[k].get<float>(); };
+  auto b = [&](const char* k, std::atomic<bool>& a) { if (c.contains(k)) a = c[k].get<bool>(); };
+  f("input", E.p.inputDb); f("gate", E.p.gateDb); f("volume", E.p.volumeDb);
+  b("gateOn", E.p.gateOn); b("pedalOn", E.p.pedalOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn);
+  f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
+  rebuildEq();
+}
+
+static void measure() {
+  if (!E.running) { send({{"ev", "measure"}, {"ok", false}, {"message", "El audio no está en marcha"}}); return; }
+  E.measureBuf.assign((size_t)SR, 0.0f);  // 1 s
+  E.measurePos = 0; E.measureResult = -1;
+  E.measureState = 1;
+  for (int i = 0; i < 300 && E.measureState.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  long at = E.measureResult.load();
+  if (at < 0) send({{"ev", "measure"}, {"ok", false}, {"message", "El clic no volvió: ¿está activado el loopback de la pedalera?"}});
+  else send({{"ev", "measure"}, {"ok", true}, {"frames", at}, {"ms", at / SR * 1000.0}});
+}
+
+// ── Medidores (20 por segundo) ───────────────────────────────────────────────
+static std::atomic<bool> gQuit{false};
+static void meterThread() {
+  while (!gQuit) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (!E.running) continue;
+    float pi = E.peakIn.exchange(0), po = E.peakOut.exchange(0);
+    auto dbv = [](float v) { return v > 1e-6f ? 20 * std::log10(v) : -120.0f; };
+    send({{"ev", "meter"}, {"in", dbv(pi)}, {"out", dbv(po)}, {"gate", E.gateOpenFlag.load()}, {"cpu", E.cpu.load()}});
+    E.cpu = E.cpu.load() * 0.9f;
+  }
+}
+
+int main() {
+  SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+  std::ios::sync_with_stdio(false);
+  E.bufA.assign(MAXF, 0.0); E.bufB.assign(MAXF, 0.0);
+  rebuildEq();
+  std::thread(meterThread).detach();
+  send({{"ev", "ready"}, {"version", "0.1.0"}});
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    if (line.empty()) continue;
+    json c;
+    try { c = json::parse(line); } catch (const std::exception& e) { sendError("parse", e.what()); continue; }
+    std::string cmd = c.value("cmd", "");
+    try {
+      if (cmd == "devices") send(listDevices());
+      else if (cmd == "start") startAudio(c);
+      else if (cmd == "stop") stopAudio();
+      else if (cmd == "nam") loadNam(c);
+      else if (cmd == "nam_clear") { std::string s = c.value("slot", "amp"); retireLater((s == "pedal" ? E.pedal : E.amp).exchange(nullptr)); send({{"ev", "nam"}, {"slot", s}, {"ok", true}, {"cleared", true}}); }
+      else if (cmd == "ir") loadIr(c);
+      else if (cmd == "ir_clear") { retireLater(E.cab.exchange(nullptr)); rebuildEq(); send({{"ev", "ir"}, {"ok", true}, {"cleared", true}}); }
+      else if (cmd == "set") setParams(c);
+      else if (cmd == "measure") measure();
+      else if (cmd == "quit") break;
+      else sendError("cmd", "Orden desconocida: " + cmd);
+    } catch (const std::exception& e) { sendError(cmd, e.what()); }
+  }
+  gQuit = true;
+  stopAudio();
+  if (E.ctxOk) ma_context_uninit(&E.ctx);
+  return 0;
+}

@@ -174,3 +174,7 @@ export async function saveAll(presets) {
   const data = presets.flatMap((p) => p.slice(0, PRESET_SIZE));
   await exclusive(() => write(5, 0, data, 10000));
 }
+
+/** «USB Loopback» (banco 0, 0x3000): 1 = lo que suena en el PC vuelve a entrar por la grabación. */
+export async function getLoopback() { return (await exclusive(() => read(0, 0x3000, 1, 1200)))[0]; }
+export function setLoopback(on) { return exclusive(() => write(0, 0x3000, [on ? 1 : 0], 1500)); }

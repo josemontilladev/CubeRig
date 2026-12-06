@@ -12,6 +12,7 @@ import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
 import { initRemote } from './remote.js';
+import { initPedalMonitor } from './pedalmon.js';
 import { parseWav, prepareIr, livePayload, response, parseIrRecord, toWav } from './ir.js';
 
 const $ = (s) => document.querySelector(s);
@@ -314,8 +315,6 @@ $('#btn-library').addEventListener('click', () => toast('Mis presets: llega en e
 dev.onDevice((e) => {
   if (e.type === 'state') { paintStatus(); if (S.sel === 'cab') renderDetail(); }
   if (e.type === 'error') toast(e.message, true);
-  // Para averiguar si la pedalera avisa cuando se gira una perilla (se ve en la consola).
-  if (e.type === 'unsolicited') console.log('pedalera →', e.cmd.toString(16), e.payload.map((b) => b.toString(16).padStart(2, '0')).join(' '));
 });
 
 function renderAll() { renderPresets(); renderChain(); renderDetail(); paintDirty(); }
@@ -345,5 +344,6 @@ const pedalAdapter = {
   },
 };
 initRemote({ pedalAdapter, toast });
+initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();

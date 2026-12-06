@@ -24,7 +24,8 @@ export const state = { connected: false, name: '', port: '', demo: true, error: 
 
 function onMessage(e) {
   const m = parse(e.data);
-  if (!m) return;
+  // Cualquier cosa que no sea SysEx de la pedalera (notas, CC, cambio de programa…) también se avisa.
+  if (!m) { emit({ type: 'midi', data: Array.from(e.data || []) }); return; }
   const want = waiter && (waiter.cmd === m.cmd || (m.cmd === 0x00 && (waiter.cmd === 'ack' || waiter.cmd === 'ack24')) || (m.cmd === 0x24 && waiter.cmd === 'ack24'));
   if (want) {
     const w = waiter; waiter = null; clearTimeout(w.timer); w.resolve(m);

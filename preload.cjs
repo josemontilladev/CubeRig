@@ -5,6 +5,11 @@ contextBridge.exposeInMainWorld('cuberigEngine', {
   send: (msg) => ipcRenderer.send('engine:send', msg),
   // Carga un .nam: el texto del modelo va tal cual, sin volver a codificarlo.
   loadNam: (slot, name, text) => ipcRenderer.send('engine:nam', { slot, name, text }),
+  // Biblioteca (modelos e IR como archivos) y carga en el motor por clave.
+  libPut: (kind, data) => ipcRenderer.invoke('lib:put', { kind, data }),
+  libGet: (kind, key) => ipcRenderer.invoke('lib:get', { kind, key }),
+  libHas: (kind, key) => ipcRenderer.invoke('lib:has', { kind, key }),
+  loadKey: (kind, slot, key, name, preload) => ipcRenderer.send('engine:loadKey', { kind, slot, key, name, preload }),
   on: (fn) => { const h = (_e, ev) => fn(ev); ipcRenderer.on('engine:event', h); return () => ipcRenderer.removeListener('engine:event', h); },
 });
 // Control desde el móvil: encender/apagar el servidor local, publicar el estado y recibir órdenes.

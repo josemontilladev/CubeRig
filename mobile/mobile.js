@@ -92,7 +92,10 @@
       : `<div class="power"><button type="button" class="btn ${L.running ? 'btn-stop' : 'btn-primary'}" data-power${L.starting ? ' disabled' : ''}>${L.starting ? 'Arrancando…' : L.running ? 'Parar audio' : 'Encender audio'}</button>
         <div class="meters"><div class="meter">IN<div><i data-meter="in"></i></div></div><div class="meter">OUT<div><i data-meter="out"></i></div></div></div>
         <div class="lat" data-lat>${esc(L.latency || (L.running ? '' : 'Audio parado'))}</div></div>`;
-    return `${power}
+    const SC = L.scenes;
+    const scenes = SC ? `<div class="hint"><b>Escena</b><span>${SC.footswitches ? 'También con los footswitches A · B · C' : 'Pisa A, B o C con la pedalera conectada'}</span></div>
+      <div class="presets">${SC.names.map((n, i) => `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${i + 1}</b><span>${esc(n)}</span></button>`).join('')}</div>` : '';
+    return `${power}${scenes}
       <div class="hint"><b>Cadena</b><span>Arrastra ⠿ para cambiar el orden</span></div>
       <div class="chain" data-chain="laptop"><div class="end">Guitarra</div>${one('input', false)}${L.order.map((id) => one(id, true)).join('')}<div class="end">Salida</div></div>`;
   }
@@ -129,7 +132,7 @@
     let key;
     if (mode === 'laptop') {
       const L = st.laptop;
-      key = JSON.stringify(['lt', L.order, ui.open.laptop, L.running, L.starting, L.engine, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.ampOn, L.p.cabOn]);
+      key = JSON.stringify(['lt', L.scenes, L.order, ui.open.laptop, L.running, L.starting, L.engine, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.ampOn, L.p.cabOn]);
     } else {
       const D = st.pedal, P = D.presets[D.cur];
       key = JSON.stringify(['pd', D.cur, D.names, ui.open.pedal, D.connected, D.dirty, P.type, P.ir, P.sw1, P.sw2, P.sw3, ui.open.pedal ? null : [P.gain, P.mod, P.time, P.fb, P.reverb]]);
@@ -178,6 +181,7 @@
       paint(); return;
     }
     if (t.dataset.set) { const D = st.pedal; D.presets[D.cur][t.dataset.set] = +t.dataset.v; send({ t: 'pd.set', i: D.cur, k: t.dataset.set, v: +t.dataset.v }); paint(); return; }
+    if (t.dataset.scene) { st.laptop.scenes.active = +t.dataset.scene; send({ t: 'lt.scene', i: +t.dataset.scene }); paint(); return; }
     if (t.dataset.preset) { st.pedal.cur = +t.dataset.preset; send({ t: 'pd.preset', i: +t.dataset.preset }); paint(); return; }
     if (t.hasAttribute('data-save')) { if (confirm('¿Guardar los 3 presets en la pedalera?')) send({ t: 'pd.save' }); return; }
     if (t.hasAttribute('data-power')) { st.laptop.starting = !st.laptop.running; send({ t: 'lt.power' }); paint(); return; }

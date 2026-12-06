@@ -10,9 +10,12 @@
 //   {"cmd":"start","in":"<nombre>","out":"<nombre>","period":64,"exclusive":false}
 //   {"cmd":"stop"}
 //   {"cmd":"nam","slot":"amp"|"pedal","name":"…","model":{…contenido del .nam…}}
+//        + "key":"…" lo guarda en el almacén (para escenas) y "preload":true lo carga sin ponerlo a sonar
 //   {"cmd":"nam_clear","slot":"amp"|"pedal"}
-//   {"cmd":"ir","name":"…","rate":48000,"samples":"<base64 float32 LE>"}
+//   {"cmd":"ir","name":"…","rate":48000,"samples":"<base64 float32 LE>"}   (+ "key", "preload" igual)
 //   {"cmd":"ir_clear"}
+//   {"cmd":"use","pedal":"<key>|null","amp":"<key>|null","cab":"<key>|null"}   cambia al instante
+//   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
 //   {"cmd":"set", "<clave>": valor, …}      (ver Params)
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
 //   {"cmd":"quit"}
@@ -38,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -138,6 +142,11 @@ struct Params {
   std::atomic<uint32_t> order{0x3210};
   std::atomic<bool> eqDirty{true};
 };
+
+// Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
+// son punteros a estas entradas: cambiar de escena es cambiar un puntero, sin cargar nada.
+static std::map<std::string, std::unique_ptr<NamSlot>> gNam;
+static std::map<std::string, std::unique_ptr<Fir>> gIr;
 
 // ── Estado del motor ────────────────────────────────────────────────────────
 struct Engine {
@@ -354,8 +363,10 @@ static void stopAudio() {
   send({{"ev", "stopped"}});
 }
 
+static int gMaxBlock = 1024;
 static void resetModels(int maxBlock) {
-  for (auto* slot : {E.pedal.load(), E.amp.load()}) if (slot) slot->dsp->Reset(SR, maxBlock);
+  gMaxBlock = maxBlock;
+  for (auto& kv : gNam) kv.second->dsp->Reset(SR, maxBlock);
 }
 
 static bool startAudio(const json& c) {
@@ -488,9 +499,21 @@ static void loadNam(const json& c) {
     int maxBlock = E.running ? (int)std::max(E.dev.playback.internalPeriodSizeInFrames, E.dev.capture.internalPeriodSizeInFrames) * 2 : 1024;
     s->dsp->Reset(SR, std::min(std::max(maxBlock, 128), MAXF));
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    NamSlot* old = (slot == "pedal" ? E.pedal : E.amp).exchange(s.release());
-    retireLater(old);
-    send({{"ev", "nam"}, {"slot", slot}, {"ok", true}, {"name", name}, {"loudness", std::isfinite(meta) ? json(meta) : json(nullptr)},
+    // Clave en el almacén: la que mande la app (escenas) o una por bloque (carga simple de siempre).
+    const std::string key = c.value("key", "_" + slot);
+    const bool preload = c.value("preload", false);
+    auto& active = slot == "pedal" ? E.pedal : E.amp;
+    NamSlot* fresh = s.get();
+    auto it = gNam.find(key);
+    if (it != gNam.end()) {            // misma clave: el nuevo sustituye al viejo
+      NamSlot* oldp = it->second.get();
+      if (E.pedal.load() == oldp) E.pedal = (slot == "pedal" && !preload) ? fresh : nullptr;
+      if (E.amp.load() == oldp) E.amp = (slot == "amp" && !preload) ? fresh : nullptr;
+      retireLater(it->second.release());
+      it->second = std::move(s);
+    } else gNam[key] = std::move(s);
+    if (!preload) active = fresh;
+    send({{"ev", "nam"}, {"slot", slot}, {"ok", true}, {"name", name}, {"key", key}, {"preload", preload}, {"loudness", std::isfinite(meta) ? json(meta) : json(nullptr)},
           {"measuredDb", outDb}, {"trimDb", trimDb}, {"cpu", load}, {"expectedRate", expected}, {"loadMs", ms}});
   } catch (const std::exception& e) {
     send({{"ev", "nam"}, {"slot", slot}, {"ok", false}, {"name", name}, {"message", e.what()}});
@@ -512,11 +535,63 @@ static void loadIr(const json& c) {
   if (n == 0 || n > 48000) { send({{"ev", "ir"}, {"ok", false}, {"message", "IR vacía o demasiado larga"}}); return; }
   std::vector<float> ir(n);
   memcpy(ir.data(), bytes.data(), n * 4);
-  Fir* f = new Fir(ir);
-  E.cabName = c.value("name", "");
-  retireLater(E.cab.exchange(f));
+  const std::string key = c.value("key", "_cab");
+  const bool preload = c.value("preload", false);
+  auto f = std::make_unique<Fir>(ir);
+  Fir* fresh = f.get();
+  auto it = gIr.find(key);
+  if (it != gIr.end()) {
+    Fir* oldp = it->second.get();
+    if (E.cab.load() == oldp) E.cab = preload ? nullptr : fresh;
+    retireLater(it->second.release());
+    it->second = std::move(f);
+  } else gIr[key] = std::move(f);
+  if (!preload) { E.cabName = c.value("name", ""); E.cab = fresh; }
   rebuildEq();
-  send({{"ev", "ir"}, {"ok", true}, {"name", E.cabName}, {"taps", n}});
+  send({{"ev", "ir"}, {"ok", true}, {"name", c.value("name", "")}, {"key", key}, {"preload", preload}, {"taps", n}});
+}
+
+// Cambio de escena: apunta cada bloque a una entrada del almacén (o a nada).
+// Lo que va a empezar a sonar se deja limpio antes (sin restos de la última vez que sonó).
+static void useScene(const json& c) {
+  json missing = json::array();
+  auto pick = [&](const char* k, std::atomic<NamSlot*>& active) {
+    if (!c.contains(k)) return;
+    if (c[k].is_null()) { active = nullptr; return; }
+    auto it = gNam.find(c[k].get<std::string>());
+    if (it == gNam.end()) { missing.push_back(c[k]); return; }
+    NamSlot* t = it->second.get();
+    if (active.load() != t && E.pedal.load() != t && E.amp.load() != t) t->dsp->Reset(SR, gMaxBlock);
+    active = t;
+  };
+  pick("pedal", E.pedal); pick("amp", E.amp);
+  if (c.contains("cab")) {
+    if (c["cab"].is_null()) E.cab = nullptr;
+    else {
+      auto it = gIr.find(c["cab"].get<std::string>());
+      if (it == gIr.end()) missing.push_back(c["cab"]);
+      else { Fir* f = it->second.get(); if (E.cab.load() != f) std::fill(f->hist.begin(), f->hist.end(), 0.0f); E.cab = f; }
+    }
+    rebuildEq();
+  }
+  send({{"ev", "use"}, {"ok", missing.empty()}, {"missing", missing}});
+}
+// Libera del almacén lo que ya no usa ninguna escena.
+static void keepOnly(const json& c) {
+  auto inList = [](const json& l, const std::string& k) { if (!l.is_array()) return true; for (auto& v : l) if (v.is_string() && v.get<std::string>() == k) return true; return false; };
+  for (auto it = gNam.begin(); it != gNam.end();) {
+    if (it->first[0] == '_' || inList(c.value("nam", json(nullptr)), it->first)) { ++it; continue; }
+    NamSlot* p = it->second.get();
+    if (E.pedal.load() == p) E.pedal = nullptr;
+    if (E.amp.load() == p) E.amp = nullptr;
+    retireLater(it->second.release()); it = gNam.erase(it);
+  }
+  for (auto it = gIr.begin(); it != gIr.end();) {
+    if (it->first[0] == '_' || inList(c.value("ir", json(nullptr)), it->first)) { ++it; continue; }
+    if (E.cab.load() == it->second.get()) E.cab = nullptr;
+    retireLater(it->second.release()); it = gIr.erase(it);
+  }
+  send({{"ev", "keep"}, {"nam", gNam.size()}, {"ir", gIr.size()}});
 }
 
 static void setParams(const json& c) {
@@ -658,10 +733,12 @@ int main() {
       else if (cmd == "start") startAudio(c);
       else if (cmd == "stop") stopAudio();
       else if (cmd == "nam") loadNam(c);
-      else if (cmd == "nam_clear") { std::string s = c.value("slot", "amp"); retireLater((s == "pedal" ? E.pedal : E.amp).exchange(nullptr)); send({{"ev", "nam"}, {"slot", s}, {"ok", true}, {"cleared", true}}); }
+      else if (cmd == "nam_clear") { std::string s = c.value("slot", "amp"); (s == "pedal" ? E.pedal : E.amp).exchange(nullptr); send({{"ev", "nam"}, {"slot", s}, {"ok", true}, {"cleared", true}}); }
       else if (cmd == "ir") loadIr(c);
-      else if (cmd == "ir_clear") { retireLater(E.cab.exchange(nullptr)); rebuildEq(); send({{"ev", "ir"}, {"ok", true}, {"cleared", true}}); }
+      else if (cmd == "ir_clear") { E.cab.exchange(nullptr); rebuildEq(); send({{"ev", "ir"}, {"ok", true}, {"cleared", true}}); }
       else if (cmd == "set") setParams(c);
+      else if (cmd == "use") useScene(c);
+      else if (cmd == "keep") keepOnly(c);
       else if (cmd == "measure") measure();
       else if (cmd == "render") render(c);
       else if (cmd == "quit") break;

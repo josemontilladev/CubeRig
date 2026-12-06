@@ -23,6 +23,7 @@ function describe(e) {
     return { what: 'Mensaje MIDI', detail: hex(e.data) };
   }
   if (e.type === 'unsolicited') return { what: `Aviso de la pedalera (orden ${e.cmd.toString(16).padStart(2, '0')})`, detail: hex(e.payload) };
+  if (e.type === 'footswitch') return { what: `Footswitch ${e.fs} pisado`, detail: e.scene != null ? `→ Escena ${e.scene + 1}` : (e.on ? 'sección encendida' : 'sección apagada') };
   if (e.type === 'status') return { what: 'Cambió el estado de la pedalera', detail: e.text };
   return { what: e.type, detail: '' };
 }
@@ -35,7 +36,8 @@ function add(e) {
 }
 
 async function poll() {
-  if (!M.open || M.busy || !dev.state.connected) return;
+  // Si ya se vigilan los footswitches, no se añade más tráfico: la pedalera no aguanta demasiadas lecturas.
+  if (!M.open || M.busy || !dev.state.connected || dev.fsWatch.running) return;
   M.busy = true;
   try {
     const p = await dev.readStatus();
@@ -51,12 +53,12 @@ function paint() {
   const head = `<div class="rp-head"><b>Señales de la pedalera</b><button type="button" class="rp-x" data-pm="close" aria-label="Cerrar">×</button></div>`;
   if (!on) { p.innerHTML = `${head}<p class="rp-text">Conecta la Cube Baby para ver lo que manda al pisar los footswitches o girar las perillas.</p>`; return; }
   p.innerHTML = `${head}
-    <div class="pm-live"><i class="pm-pulse"></i><div><b>Escuchando · ${secs} s</b><small>${M.polls} respuestas de la pedalera${M.fails ? ` · ${M.fails} sin respuesta` : ''}: la conexión funciona.</small></div></div>
-    <p class="rp-text">Pisa un footswitch o gira una perilla: si la pedalera lo comunica, aparece aquí al momento.</p>
+    <div class="pm-live"><i class="pm-pulse"></i><div><b>Escuchando · ${secs} s</b><small>${dev.fsWatch.running ? `Footswitches vigilados · ${dev.fsWatch.polls} lecturas${dev.fsWatch.fails ? ` · ${dev.fsWatch.fails} sin respuesta` : ''}` : `${M.polls} respuestas de la pedalera${M.fails ? ` · ${M.fails} sin respuesta` : ''}`}: la conexión funciona.</small></div></div>
+    <p class="rp-text">${dev.fsWatch.running ? 'Pisa A, B o C: cada pisada aparece aquí y cambia de escena (modo portátil).' : 'Los footswitches se vigilan en el modo portátil. Aquí aparece todo lo que la pedalera comunica.'}</p>
     <div class="pm-list">${M.events.length ? M.events.map((e) => `<div class="pm-ev"><span>${e.at}</span><div><b>${e.what}</b>${e.detail ? `<code>${e.detail}</code>` : ''}</div></div>`).join('')
       : '<p class="pm-empty">Todavía no ha llegado nada.</p>'}</div>
     <div class="rp-actions"><button type="button" class="btn btn-ghost" data-pm="clear"${M.events.length ? '' : ' disabled'}>Borrar lista</button></div>
-    <p class="rp-note">En las pruebas del 6 de diciembre la Cube Baby no avisó de pisadas ni de perillas: si sigue sin llegar nada, es la pedalera, no CubeRig.</p>`;
+    <p class="rp-note">Las perillas de la pedalera todavía no se detectan.</p>`;
 }
 
 function open(v) {
@@ -86,5 +88,5 @@ export function initPedalMonitor() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && M.open) open(false); });
   document.addEventListener('pointerdown', (e) => { if (M.open && !p.contains(e.target) && !btn.contains(e.target)) open(false); });
   // Lo que llega aunque el panel esté cerrado también se guarda (y hace parpadear el piloto).
-  dev.onDevice((e) => { if (e.type === 'unsolicited' || e.type === 'midi') add(e); else if (e.type === 'state') paint(); });
+  dev.onDevice((e) => { if (e.type === 'unsolicited' || e.type === 'midi' || e.type === 'footswitch') add(e); else if (e.type === 'state') paint(); });
 }

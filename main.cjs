@@ -54,6 +54,31 @@ ipcMain.handle('remote:info', () => getRemote().info());
 ipcMain.handle('remote:rotate', () => getRemote().rotateKey());
 ipcMain.on('remote:state', (_e, st) => { if (remote && st && typeof st === 'object') remote.setState(st); });
 
+// ── Biblioteca: modelos .nam e IR guardados como archivos (las escenas los usan por clave) ──
+const fs = require('fs');
+const crypto = require('crypto');
+const libDir = () => { const d = path.join(app.getPath('userData'), 'library'); fs.mkdirSync(d, { recursive: true }); return d; };
+const libFile = (kind, key) => (/^[a-f0-9]{16,64}$/.test(key) ? path.join(libDir(), key + (kind === 'ir' ? '.ir' : '.nam')) : null);
+ipcMain.handle('lib:put', (_e, { kind, data }) => {
+  if (!['nam', 'ir'].includes(kind) || typeof data !== 'string' || !data.length || data.length > 40e6) return null;
+  if (kind === 'nam') { const t = data.trim(); if (!t.startsWith('{') || !t.endsWith('}')) return null; }
+  const key = crypto.createHash('sha1').update(data).digest('hex').slice(0, 24);
+  const f = libFile(kind, key);
+  if (!fs.existsSync(f)) fs.writeFileSync(f, data);
+  return key;
+});
+ipcMain.handle('lib:get', (_e, { kind, key }) => { const f = libFile(kind, String(key)); try { return f ? fs.readFileSync(f, 'utf8') : null; } catch (_) { return null; } });
+ipcMain.handle('lib:has', (_e, { kind, key }) => { const f = libFile(kind, String(key)); return !!f && fs.existsSync(f); });
+// Carga en el motor un modelo o IR de la biblioteca (sin pasar el archivo por la ventana).
+ipcMain.on('engine:loadKey', (_e, { kind, slot, key, name, preload }) => {
+  const f = libFile(kind, String(key)); if (!f) return;
+  fs.readFile(f, 'utf8', (err, data) => {
+    if (err) { toWin({ ev: kind === 'ir' ? 'ir' : 'nam', slot, key, ok: false, name, message: 'No está en la biblioteca' }); return; }
+    if (kind === 'ir') write(JSON.stringify({ cmd: 'ir', key, name: String(name || ''), preload: !!preload, rate: 48000, samples: data }));
+    else write(`{"cmd":"nam","slot":${JSON.stringify(slot === 'pedal' ? 'pedal' : 'amp')},"key":${JSON.stringify(key)},"preload":${preload ? 'true' : 'false'},"name":${JSON.stringify(String(name || ''))},"model":${data.trim().split(NL).join(' ').split(String.fromCharCode(13)).join(' ')}}`);
+  });
+});
+
 app.on('before-quit', () => { if (engine) { try { engine.stdin.write('{"cmd":"quit"}' + NL); } catch (_) {} setTimeout(() => { try { engine?.kill(); } catch (_) {} }, 800); } });
 
 function createWindow() {

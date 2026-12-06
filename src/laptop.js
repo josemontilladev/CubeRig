@@ -44,8 +44,30 @@ export const LT_RANGES = {
 };
 const LT_BOOLS = ['gateOn', 'pedalOn', 'ampOn', 'cabOn'];
 
+// ── Escenas ──────────────────────────────────────────────────────────────
+// 3 escenas; cada una es un sonido completo (modelos, IR, ajustes y orden). Los footswitches
+// A, B y C de la pedalera cambian a la escena 1, 2 y 3. Los modelos e IR viven como archivos
+// en la biblioteca de CubeRig y el motor los tiene todos cargados: el cambio es instantáneo.
+export const SCENE_N = 3;
+const FS_LETTERS = ['A', 'B', 'C'];
+const DEF_P = { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0 };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function loadScenes() {
+  const sc = ld('cuberig.lt.scenes', null);
+  if (sc && Array.isArray(sc.list) && sc.list.length === SCENE_N) {
+    sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; if (!validOrder(x.order)) x.order = [...MOVABLE]; });
+    sc.active = Math.min(SCENE_N - 1, Math.max(0, sc.active | 0));
+    return sc;
+  }
+  // Primera vez: lo que había (un solo sonido) pasa a ser la escena 1 y se copia en las otras dos.
+  const o = ld('cuberig.lt.order', null);
+  const c = ld('cuberig.lt.cab', null);
+  const base = { p: { ...DEF_P, ...ld('cuberig.lt.params', {}) }, order: validOrder(o) ? o : [...MOVABLE], amp: ld('cuberig.lt.amp', null), pedal: ld('cuberig.lt.pedal', null), cab: c ? { name: c.name, ms: c.ms } : null };
+  return { active: 0, list: ['Escena 1', 'Escena 2', 'Escena 3'].map((name) => ({ name, ...clone(base) })), needsMigration: true };
+}
+
 const S = {
-  order: (() => { const o = ld('cuberig.lt.order', null); return validOrder(o) ? o : [...MOVABLE]; })(),
+  sc: loadScenes(),
   mode: ld('cuberig.mode', 'pedal'),
   sel: 'amp',
   running: false,
@@ -54,34 +76,96 @@ const S = {
   measuredMs: ld('cuberig.lt.measured', null),
   devices: { capture: [], playback: [] },
   cfg: ld('cuberig.lt.cfg', { in: '', out: '', profile: 'min' }),
-  p: ld('cuberig.lt.params', { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0 }),
-  amp: ld('cuberig.lt.amp', null),        // { name, meta }
-  pedal: ld('cuberig.lt.pedal', null),
-  cab: null,                              // { name, samples, ms }
   meter: { in: -120, out: -120, gate: false, cpu: 0 },
   engineOk: !!E,
   loopbackWas: null,
   busy: '',
 };
-(() => { const c = ld('cuberig.lt.cab', null); if (c) S.cab = { name: c.name, ms: c.ms, samples: base64ToFloats(c.b64) }; })();
-const saveP = () => sv('cuberig.lt.params', S.p);
+// p, order, amp, pedal y cab son siempre los de la escena que suena.
+const cur = () => S.sc.list[S.sc.active];
+for (const k of ['p', 'order', 'amp', 'pedal', 'cab']) Object.defineProperty(S, k, { get: () => cur()[k], set: (v) => { cur()[k] = v; } });
+const irSamples = new Map();   // clave de IR → muestras (para dibujar la curva)
+const saveScenes = () => { const { needsMigration, ...rest } = S.sc; sv('cuberig.lt.scenes', rest); };
+const saveP = saveScenes;
+
+// Pasa a la biblioteca lo que estaba guardado dentro de la app (versiones anteriores).
+async function migrate() {
+  if (!S.sc.needsMigration || !E?.libPut) return;
+  for (const slot of ['amp', 'pedal']) {
+    const t = localStorage.getItem('cuberig.lt.' + slot + '.nam');
+    if (!t) { S.sc.list.forEach((x) => { if (x[slot] && !x[slot].key) x[slot] = null; }); continue; }
+    const key = await E.libPut('nam', t);
+    S.sc.list.forEach((x) => { if (x[slot]) x[slot].key = key; });
+  }
+  const c = ld('cuberig.lt.cab', null);
+  if (c?.b64) { const key = await E.libPut('ir', c.b64); S.sc.list.forEach((x) => { if (x.cab) x.cab.key = key; }); }
+  else S.sc.list.forEach((x) => { x.cab = null; });
+  delete S.sc.needsMigration; saveScenes();
+  for (const k of ['cuberig.lt.amp.nam', 'cuberig.lt.pedal.nam', 'cuberig.lt.cab']) localStorage.removeItem(k);
+}
 
 // ── Motor ────────────────────────────────────────────────────────────────
 const send = (m) => E?.send(m);
-function pushAll() {
-  send({ cmd: 'set', ...S.p, order: S.order });
-  for (const slot of ['amp', 'pedal']) { const t = localStorage.getItem('cuberig.lt.' + slot + '.nam'); if (t && S[slot]) E.loadNam(slot, S[slot].name, t); }
-  if (S.cab) send({ cmd: 'ir', name: S.cab.name, rate: 48000, samples: floatsToBase64(S.cab.samples) });
+let pending = 0;   // modelos/IR que el motor está cargando; la escena se aplica cuando acaba
+function usedKeys() {
+  const nam = new Map(), ir = new Map();
+  for (const x of S.sc.list) {
+    for (const slot of ['pedal', 'amp']) if (x[slot]?.key && !nam.has(x[slot].key)) nam.set(x[slot].key, { slot, name: x[slot].name });
+    if (x.cab?.key) ir.set(x.cab.key, { name: x.cab.name });
+  }
+  return { nam, ir };
 }
+// Carga en el motor todo lo que usan las 3 escenas (sin que suene) y luego pone la escena activa.
+async function pushAll() {
+  await migrate();
+  const { nam, ir } = usedKeys();
+  pending = nam.size + ir.size;
+  for (const [key, v] of nam) E.loadKey('nam', v.slot, key, v.name, true);
+  for (const [key, v] of ir) E.loadKey('ir', null, key, v.name, true);
+  if (!pending) applyScene();
+}
+function applyScene() {
+  send({ cmd: 'set', ...S.p, order: S.order });
+  send({ cmd: 'use', pedal: S.pedal?.key || null, amp: S.amp?.key || null, cab: S.cab?.key || null });
+}
+// Libera del motor lo que ya no usa ninguna escena.
+function prune() { const { nam, ir } = usedKeys(); send({ cmd: 'keep', nam: [...nam.keys()], ir: [...ir.keys()] }); }
+
+export function setScene(i, why) {
+  if (!(i >= 0 && i < SCENE_N)) return;
+  const changed = i !== S.sc.active;
+  S.sc.active = i; saveScenes();
+  applyScene();
+  if (S.mode === 'laptop') { paintScenes(); paintChain(); renderDetail(); }
+  if (changed || why === 'footswitch') showScene(why);
+}
+function copyScene(from, to) {
+  if (from === to) return;
+  const name = S.sc.list[to].name;
+  S.sc.list[to] = { ...clone(S.sc.list[from]), name };
+  saveScenes(); prune(); paintScenes();
+  toast(`${S.sc.list[from].name} copiada en ${name}`);
+}
+
 E?.on((ev) => {
   if (ev.ev === 'ready') { send({ cmd: 'devices' }); pushAll(); }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; paintTop(); paintChain(); toast('Audio en marcha · ' + latencyText()); }
   else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); }
   else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); }
-  else if (ev.ev === 'nam') {
-    if (!ev.ok) toast('No se pudo cargar el modelo: ' + (ev.message || ''), true);
-    else if (!ev.cleared && S[ev.slot]) { Object.assign(S[ev.slot], { loudness: ev.loudness, trimDb: ev.trimDb, cpu: ev.cpu, loadMs: ev.loadMs }); sv('cuberig.lt.' + ev.slot, S[ev.slot]); if (S.sel === ev.slot) renderDetail(); }
+  else if (ev.ev === 'nam' || ev.ev === 'ir') {
+    if (ev.ev === 'nam' && !ev.ok) toast('No se pudo cargar el modelo: ' + (ev.message || ''), true);
+    if (ev.ev === 'ir' && !ev.ok && !ev.cleared) toast('No se pudo cargar la IR: ' + (ev.message || ''), true);
+    if (ev.ev === 'nam' && ev.ok && !ev.cleared && ev.key) {
+      // Volumen medido y consumo: valen para todas las escenas que usan ese modelo.
+      for (const x of S.sc.list) for (const slot of ['pedal', 'amp']) if (x[slot]?.key === ev.key) Object.assign(x[slot], { loudness: ev.loudness, trimDb: ev.trimDb, cpu: ev.cpu, loadMs: ev.loadMs });
+      saveScenes(); if (S.mode === 'laptop' && (S.sel === 'amp' || S.sel === 'pedal')) renderDetail();
+    }
+    if (ev.preload && pending > 0 && --pending === 0) applyScene();
+  }
+  else if (ev.ev === 'use' && !ev.ok && ev.missing?.length) {
+    // El motor no tiene algo (por ejemplo, se reinició): se vuelve a cargar todo.
+    pushAll();
   }
   else if (ev.ev === 'measure') onMeasure(ev);
   else if (ev.ev === 'error') { S.starting = false; toast(ev.message || 'Error del motor de audio', true); paintTop(); }
@@ -144,19 +228,26 @@ async function loadNamFile(slot, file) {
   const meta = namMeta(text);
   if (!meta) { toast('El archivo no es un modelo .nam', true); return; }
   if (text.length > 6e6) { toast('Modelo demasiado grande', true); return; }
-  S[slot] = { name: file.name.replace(/\.nam$/i, ''), meta };
-  sv('cuberig.lt.' + slot, S[slot]);
-  try { localStorage.setItem('cuberig.lt.' + slot + '.nam', text); } catch (_) { toast('Modelo cargado (demasiado grande para recordarlo al reabrir)'); }
-  E.loadNam(slot, S[slot].name, text);
+  const key = await E.libPut('nam', text);
+  if (!key) { toast('El archivo no es un modelo .nam', true); return; }
+  S[slot] = { name: file.name.replace(/\.nam$/i, ''), meta, key };
+  saveScenes();
+  E.loadKey('nam', slot, key, S[slot].name, false);
+  send({ cmd: 'use', [slot]: key });
+  prune();
   S.sel = slot; paintChain(); renderDetail();
 }
 async function loadCabFile(file) {
   try {
     const w = parseWav(new Uint8Array(await file.arrayBuffer()));
     const ir = prepareCabIr(w);
-    S.cab = { name: file.name.replace(/\.wav$/i, ''), samples: ir.samples, ms: ir.ms };
-    sv('cuberig.lt.cab', { name: S.cab.name, ms: ir.ms, b64: floatsToBase64(ir.samples) });
-    send({ cmd: 'ir', name: S.cab.name, rate: 48000, samples: floatsToBase64(ir.samples) });
+    const key = await E.libPut('ir', floatsToBase64(ir.samples));
+    S.cab = { name: file.name.replace(/\.wav$/i, ''), ms: ir.ms, key };
+    irSamples.set(key, ir.samples);
+    saveScenes();
+    E.loadKey('ir', null, key, S.cab.name, false);
+    send({ cmd: 'use', cab: key });
+    prune();
     S.sel = 'cab'; paintChain(); renderDetail();
   } catch (err) { toast('No se pudo leer la IR: ' + err.message, true); }
 }
@@ -244,7 +335,7 @@ function drawCables() {
 function setP(k, v) { S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v }); }
 function setOrder(o) {
   if (!validOrder(o) || o.join() === S.order.join()) return;
-  S.order = [...o]; sv('cuberig.lt.order', S.order);
+  S.order = [...o]; saveScenes();
   send({ cmd: 'set', order: S.order }); paintChain();
 }
 // Arrastrar un bloque sobre otro en la ventana: se coloca en su sitio.
@@ -284,6 +375,7 @@ export const laptopRemote = {
     blocks: Object.fromEntries(BLOCKS.map((b) => [b.id, { name: b.name, loaded: b.id === 'input' || b.id === 'eq' || !!S[b.id], model: blockName(b.id), on: isOn(b) }])),
     meter: S.running ? { in: Math.round(S.meter.in), out: Math.round(S.meter.out), gate: !!S.meter.gate } : null,
     latency: S.running ? latencyText() : '',
+    scenes: { active: S.sc.active, names: S.sc.list.map((x) => x.name), footswitches: dev.fsWatch.running && dev.state.connected },
   }),
   apply(c) {
     if (c.t === 'lt.set' && LT_RANGES[c.k] && Number.isFinite(c.v)) {
@@ -291,6 +383,7 @@ export const laptopRemote = {
     } else if (c.t === 'lt.set' && LT_BOOLS.includes(c.k) && typeof c.v === 'boolean') {
       setP(c.k, c.v); paintChain();
     } else if (c.t === 'lt.order') setOrder(c.order);
+    else if (c.t === 'lt.scene' && Number.isInteger(c.i)) { setScene(c.i, 'phone'); return; }
     else if (c.t === 'lt.power') { if (S.running) stopAudio(); else if (!S.starting) startAudio(); return; }
     else return;
     if (S.mode === 'laptop') schedulePaint();
@@ -322,6 +415,15 @@ function namPanel(slot) {
     <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button><button type="button" class="btn btn-ghost" data-clear="${slot}">Quitar</button></div></div>`;
 }
 
+// Curva de la IR: las muestras se piden a la biblioteca la primera vez.
+function cabGraph() {
+  const key = S.cab?.key; if (!key) return '';
+  const smp = irSamples.get(key);
+  if (smp) return irGraph(smp);
+  E?.libGet('ir', key).then((b64) => { if (b64) { irSamples.set(key, base64ToFloats(b64)); if (S.sel === 'cab' && S.cab?.key === key) renderDetail(); } });
+  return '<div class="irph">Cargando la curva…</div>';
+}
+
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
@@ -329,7 +431,7 @@ function renderDetail() {
   if (b.id === 'pedal' || b.id === 'amp') ctl = namPanel(b.id);
   else if (b.id === 'cab') {
     ctl = S.cab
-      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${irGraph(S.cab.samples)}</div>
+      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabGraph()}</div>
          <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button><button type="button" class="btn btn-ghost" data-clear="cab">Quitar</button>
          <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
@@ -355,14 +457,63 @@ function renderDetail() {
   }));
   d.querySelectorAll('[data-clear]').forEach((x) => x.addEventListener('click', () => {
     const s = x.dataset.clear;
-    if (s === 'cab') { S.cab = null; localStorage.removeItem('cuberig.lt.cab'); send({ cmd: 'ir_clear' }); }
-    else { S[s] = null; localStorage.removeItem('cuberig.lt.' + s); localStorage.removeItem('cuberig.lt.' + s + '.nam'); send({ cmd: 'nam_clear', slot: s }); }
+    if (s === 'cab') { S.cab = null; send({ cmd: 'ir_clear' }); }
+    else { S[s] = null; send({ cmd: 'nam_clear', slot: s }); }
+    saveScenes(); prune();
     paintChain(); renderDetail();
   }));
   d.querySelectorAll('[data-drop]').forEach((z) => {
     z.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.add('over'); });
     z.addEventListener('dragleave', () => z.classList.remove('over'));
     z.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.remove('over'); const f = e.dataTransfer.files?.[0]; if (!f) return; if (z.dataset.drop === 'cab') loadCabFile(f); else loadNamFile(z.dataset.drop, f); });
+  });
+}
+
+// ── Pestañas de escenas ──────────────────────────────────────────────────
+function paintScenes() {
+  const t = $('#lt-scenes'); if (!t) return;
+  const fs = dev.fsWatch.running && dev.state.connected;
+  t.innerHTML = S.sc.list.map((x, i) => `<button type="button" role="tab" class="preset scene${i === S.sc.active ? ' on' : ''}" data-scene="${i}" aria-selected="${i === S.sc.active}" title="Doble clic para cambiar el nombre · en la pedalera: footswitch ${FS_LETTERS[i]}">
+    <b>${i + 1}</b><span>${esc(x.name)}</span><i class="fs-key${fs ? ' live' : ''}" aria-label="Footswitch ${FS_LETTERS[i]}">${FS_LETTERS[i]}</i></button>`).join('');
+  const a = $('#lt-scene-actions');
+  a.innerHTML = `<span class="lt-fs-state">${fs ? '<i class="dot on"></i>Footswitches A · B · C activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
+    <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Copiar escena…</button>
+    <div class="menu" hidden>${S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${esc(x.name)}</button>`)).join('')}</div></div>`;
+}
+// Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
+let sceneT = 0;
+function showScene(why) {
+  let el = $('#scene-flash');
+  if (!el) { el = document.createElement('div'); el.id = 'scene-flash'; el.className = 'scene-flash'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
+  const i = S.sc.active;
+  el.innerHTML = `<small>${why === 'footswitch' ? 'Footswitch ' + FS_LETTERS[i] : 'Escena'}</small><b>${i + 1} · ${esc(cur().name)}</b>`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(sceneT); sceneT = setTimeout(() => el.classList.remove('show'), 1400);
+}
+function initScenes() {
+  $('#lt-scenes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-scene]'); if (!b || b.querySelector('input')) return;
+    setScene(+b.dataset.scene, 'click');
+  });
+  $('#lt-scenes').addEventListener('dblclick', (e) => {
+    const b = e.target.closest('[data-scene]'); if (!b) return;
+    const i = +b.dataset.scene, sp = b.querySelector('span');
+    const inp = document.createElement('input'); inp.value = S.sc.list[i].name; inp.maxLength = 18;
+    sp.replaceWith(inp); inp.focus(); inp.select();
+    const done = (ok) => { if (ok && inp.value.trim()) { S.sc.list[i].name = inp.value.trim(); saveScenes(); } paintScenes(); };
+    inp.addEventListener('keydown', (k) => { if (k.key === 'Enter') done(true); if (k.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  });
+  $('#lt-scene-actions').addEventListener('click', (e) => {
+    const m = $('#lt-scene-actions .menu');
+    if (e.target.closest('[data-act="copy"]')) { m.hidden = !m.hidden; return; }
+    const c = e.target.closest('[data-copy]'); if (c) { m.hidden = true; copyScene(S.sc.active, +c.dataset.copy); }
+  });
+  document.addEventListener('pointerdown', (e) => { const m = $('#lt-scene-actions .menu'); if (m && !m.hidden && !e.target.closest('.menu-wrap')) m.hidden = true; });
+  // Footswitches de la pedalera → escenas (solo en modo portátil).
+  dev.onDevice((e) => {
+    if (e.type === 'footswitch' && S.mode === 'laptop') { const i = FS_LETTERS.indexOf(e.fs); e.scene = i; setScene(i, 'footswitch'); }
+    if (e.type === 'state') { dev.watchFootswitches(S.mode === 'laptop' && dev.state.connected); if (S.mode === 'laptop') paintScenes(); }
   });
 }
 
@@ -381,7 +532,8 @@ export function setMode(mode) {
   S.mode = mode; sv('cuberig.mode', mode);
   document.body.classList.toggle('mode-laptop', mode === 'laptop');
   document.querySelectorAll('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-selected', b.dataset.mode === mode); });
-  if (mode === 'laptop') { if (E) send({ cmd: 'devices' }); paintTop(); paintChain(); renderDetail(); }
+  dev.watchFootswitches(mode === 'laptop' && dev.state.connected);
+  if (mode === 'laptop') { if (E) send({ cmd: 'devices' }); paintTop(); paintScenes(); paintChain(); renderDetail(); }
 }
 
 export function initLaptop({ toast: t }) {
@@ -393,6 +545,7 @@ export function initLaptop({ toast: t }) {
     S.sel = b.dataset.fx; paintChain(); renderDetail();
   });
   initDrag($('#lt-chain'));
+  initScenes();
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   window.addEventListener('drop', (e) => { if (onWindowDrop(e)) e.stopImmediatePropagation(); }, true);
   window.addEventListener('resize', () => requestAnimationFrame(drawCables));

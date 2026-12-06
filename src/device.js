@@ -185,3 +185,29 @@ export async function readStatus() {
   const r = await exclusive(() => request(status(), 0x12, 800));
   return r ? r.payload : null;
 }
+
+// ── Footswitches ─────────────────────────────────────────────────────────
+// La pedalera no avisa cuando la pisas, pero cada footswitch enciende o apaga su sección
+// y eso se ve en su memoria de trabajo (tipo 4): A (IR CAB · REVERB) en 0x6E0,
+// B (DELAY · MOD) en 0x63C y C (TONE · AMP) en 0x10 (0 apagado, 2 encendido).
+// Se leen esos 3 bytes en bucle (unas 3 vueltas por segundo; más rápido colgó la pedalera).
+const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
+export const fsWatch = { running: false, polls: 0, fails: 0, last: null };
+export function watchFootswitches(on) {
+  if (on && !fsWatch.running) { fsWatch.running = true; fsWatch.last = null; fsLoop(); }
+  else if (!on) fsWatch.running = false;
+}
+async function fsLoop() {
+  while (fsWatch.running) {
+    if (state.connected) {
+      try {
+        const v = {};
+        for (const [k, a] of Object.entries(FS_ADDR)) v[k] = (await exclusive(() => read(4, a, 1, 900)))[0];
+        fsWatch.polls++;
+        if (fsWatch.last) for (const k of ['A', 'B', 'C']) if (v[k] !== fsWatch.last[k]) emit({ type: 'footswitch', fs: k, on: v[k] !== 0 });
+        fsWatch.last = v;
+      } catch (_) { fsWatch.fails++; fsWatch.last = null; await sleep(700); }
+    } else fsWatch.last = null;
+    await sleep(100);
+  }
+}

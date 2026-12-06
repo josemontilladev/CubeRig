@@ -260,7 +260,8 @@ async function connectAndRead() {
     S.presets = raw.map(decodePreset);
     renderAll();
     toast('Pedalera conectada: presets leídos');
-    readCabs();
+    // En modo portátil no se leen las IR de la pedalera (≈50 s de tráfico que retrasaría los footswitches); se leen al pasar a modo pedalera.
+    if (!document.body.classList.contains('mode-laptop')) readCabs();
   } catch (err) { toast(err.message, true); }
   finally { $('#btn-connect').disabled = false; paintStatus(); }
 }
@@ -344,6 +345,7 @@ const pedalAdapter = {
   },
 };
 initRemote({ pedalAdapter, toast });
+document.querySelectorAll('[data-mode="pedal"]').forEach((b) => b.addEventListener('click', () => { if (dev.state.connected && !S.cabIrs.length) readCabs(); }));
 initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();

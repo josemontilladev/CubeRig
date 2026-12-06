@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CubeRig</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="brand-a">Cube</span><span class="brand-b">Rig</span><em>beta</em></div>
+    <div class="status" id="status">
+      <span class="dot" id="status-dot"></span>
+      <span class="status-txt"><b id="status-name">Sin pedal</b><small id="status-sub">Modo demo</small></span>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="btn btn-ghost" id="btn-library" title="Presets guardados en este equipo">Mis presets</button>
+      <button type="button" class="btn btn-primary" id="btn-connect">Conectar</button>
+    </div>
+  </header>
+
+  <div class="demo-bar" id="demo-bar">
+    <span class="demo-tag">Demo</span>
+    <b>Sin pedal conectado.</b>
+    <span>Conecta la Cube Baby por USB, enciéndela, cierra CubeSuite y pulsa «Conectar».</span>
+  </div>
+
+  <main class="board-wrap">
+    <div class="board-head">
+      <div class="presets" id="presets" role="tablist" aria-label="Presets de la pedalera"></div>
+      <div class="board-actions">
+        <span class="dirty" id="dirty" hidden>Cambios sin guardar</span>
+        <button type="button" class="btn btn-ghost" id="btn-revert" title="Volver a lo que tiene guardado la pedalera">Descartar</button>
+        <button type="button" class="btn btn-save" id="btn-save" title="Guardar los 3 presets en la pedalera">Guardar en la pedalera</button>
+      </div>
+    </div>
+    <div class="board" id="board">
+      <svg class="cables" id="cables" aria-hidden="true"></svg>
+      <div class="chain" id="chain"></div>
+    </div>
+  </main>
+
+  <section class="detail" id="detail" aria-live="polite"></section>
+
+  <footer class="foot">
+    <button type="button" class="btn btn-ghost" id="btn-ir">Importar IR (WAV)…</button>
+    <input type="file" id="ir-file" accept=".wav,audio/wav" hidden>
+    <button type="button" class="btn btn-ghost" id="btn-factory" title="Cargar los presets de fábrica en el editor (no se guardan hasta pulsar Guardar)">Presets de fábrica</button>
+    <span class="foot-sp"></span>
+    <span class="foot-note">CubeRig no está afiliado a M-VAVE/Cuvave. Úsalo bajo tu responsabilidad.</span>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

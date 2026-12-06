@@ -1,0 +1,16 @@
+{
+  "name": "cuberig",
+  "productName": "CubeRig",
+  "version": "0.1.0",
+  "description": "Editor de la pedalera M-VAVE/Cuvave Cube Baby (por USB-MIDI). Proyecto independiente, no afiliado a M-VAVE ni a UltraRig.",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/proto.test.mjs tests/ir.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.3.0"
+  },
+  "type": "module"
+}

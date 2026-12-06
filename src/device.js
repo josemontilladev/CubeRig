@@ -178,3 +178,9 @@ export async function saveAll(presets) {
 /** «USB Loopback» (banco 0, 0x3000): 1 = lo que suena en el PC vuelve a entrar por la grabación. */
 export async function getLoopback() { return (await exclusive(() => read(0, 0x3000, 1, 1200)))[0]; }
 export function setLoopback(on) { return exclusive(() => write(0, 0x3000, [on ? 1 : 0], 1500)); }
+
+/** Estado de la pedalera (0x12): 6 bytes. Se usa para ver si cambia al pisar un footswitch. */
+export async function readStatus() {
+  const r = await exclusive(() => request(status(), 0x12, 800));
+  return r ? r.payload : null;
+}

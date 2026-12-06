@@ -6,6 +6,7 @@
 // del navegador). Ajustes, modelos e IR se recuerdan en este equipo.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { fitChain } from './fit.js';
 import { knob } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { parseWav, prepareCabIr, floatsToBase64, base64ToFloats } from './ir.js';
@@ -42,7 +43,7 @@ const S = {
   measuredMs: ld('cuberig.lt.measured', null),
   devices: { capture: [], playback: [] },
   cfg: ld('cuberig.lt.cfg', { in: '', out: '', profile: 'min' }),
-  p: ld('cuberig.lt.params', { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6 }),
+  p: ld('cuberig.lt.params', { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0 }),
   amp: ld('cuberig.lt.amp', null),        // { name, meta }
   pedal: ld('cuberig.lt.pedal', null),
   cab: null,                              // { name, samples, ms }
@@ -69,7 +70,7 @@ E?.on((ev) => {
   else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); }
   else if (ev.ev === 'nam') {
     if (!ev.ok) toast('No se pudo cargar el modelo: ' + (ev.message || ''), true);
-    else if (!ev.cleared && S[ev.slot]) { S[ev.slot].loudness = ev.loudness; S[ev.slot].loadMs = ev.loadMs; if (S.sel === ev.slot) renderDetail(); }
+    else if (!ev.cleared && S[ev.slot]) { Object.assign(S[ev.slot], { loudness: ev.loudness, trimDb: ev.trimDb, cpu: ev.cpu, loadMs: ev.loadMs }); sv('cuberig.lt.' + ev.slot, S[ev.slot]); if (S.sel === ev.slot) renderDetail(); }
   }
   else if (ev.ev === 'measure') onMeasure(ev);
   else if (ev.ev === 'error') { S.starting = false; toast(ev.message || 'Error del motor de audio', true); paintTop(); }
@@ -213,7 +214,7 @@ function paintChain() {
 function drawCables() {
   const board = $('#lt-board'), svg = $('#lt-cables'); if (!board || !svg || board.offsetParent === null) return;
   const br = board.getBoundingClientRect(), nodes = [...$('#lt-chain').children];
-  const ch = $('#lt-chain'), W = Math.max(board.clientWidth, ch.offsetWidth), H = Math.max(board.clientHeight, ch.offsetHeight);
+  svg.style.width = svg.style.height = '0'; fitChain(board, $('#lt-chain')); const W = board.scrollWidth, H = board.scrollHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
   let d = '';
   for (let i = 0; i < nodes.length - 1; i++) {
@@ -240,11 +241,12 @@ function namPanel(slot) {
   }
   const mt = m.meta || {};
   const rows = [['Equipo', mt.gear], ['Tipo', { amp: 'Amplificador', pedal: 'Pedal', amp_cab: 'Ampli con gabinete', amp_pedal_cab: 'Equipo completo', preamp: 'Previo' }[mt.type] || mt.type], ['Sonido', { clean: 'Limpio', overdrive: 'Overdrive', crunch: 'Crunch', hi_gain: 'Alta ganancia', fuzz: 'Fuzz' }[mt.tone] || mt.tone],
-    ['Capturado por', mt.author], ['Volumen', m.loudness != null ? `igualado (${Math.round(m.loudness)} dB → −18 dB)` : 'sin dato de volumen'], ['Arquitectura', mt.arch]].filter((r) => r[1]);
+    ['Capturado por', mt.author], ['Volumen', m.trimDb != null ? `igualado automáticamente (${fmtDb(Math.round(m.trimDb * 10) / 10)})` : 'se iguala al cargarlo'],
+    ['Consumo', m.cpu != null ? `${m.cpu < 0.15 ? 'Ligero' : m.cpu < 0.3 ? 'Medio' : 'Alto'} · ${Math.round(m.cpu * 100)} % de un núcleo` : ''], ['Arquitectura', mt.arch]].filter((r) => r[1]);
   const fullRig = /cab/.test(mt.type || '');
   return `<div class="lt-model"><div class="lt-model-head"><div><b>${esc(m.name)}</b><span>${esc(mt.gear || 'Modelo NAM')}</span></div>
       <button type="button" class="onoff${isOn({ id: slot }) ? ' on' : ''}" data-onoff="${slot}">${isOn({ id: slot }) ? 'Encendido' : 'Apagado'}</button></div>
-    <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="lt-model-body"><dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="knobs" data-ref="knobs"></div></div>
     ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
     <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button><button type="button" class="btn btn-ghost" data-clear="${slot}">Quitar</button></div></div>`;
 }
@@ -267,6 +269,7 @@ function renderDetail() {
     <div class="detail-ctl">${ctl}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
   const add = (k, label, spec) => { const kb = knob({ label, spec, onInput: (v) => setP(k, v) }); kb.set(S.p[k]); kEl.append(kb.el); };
+  if ((b.id === 'amp' || b.id === 'pedal') && kEl) add(b.id + 'Level', 'Nivel', { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
   if (b.id === 'input') {
     add('input', 'Entrada', { min: -24, max: 24, step: 0.5, def: 0, center: 0, fmt: fmtDb });
     add('gate', 'Umbral puerta', { min: -96, max: -20, step: 1, def: -62, fmt: (v) => v + ' dB' });

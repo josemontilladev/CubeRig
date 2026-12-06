@@ -43,6 +43,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
 
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
@@ -132,6 +133,7 @@ struct Params {
   std::atomic<float> inputDb{0}, gateDb{-62}, volumeDb{-6};
   std::atomic<bool> gateOn{true}, pedalOn{true}, ampOn{true}, cabOn{true};
   std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
+  std::atomic<float> pedalLevel{0}, ampLevel{0};   // ajuste fino del usuario por modelo (dB)
   std::atomic<bool> eqDirty{true};
 };
 
@@ -186,14 +188,16 @@ static void rebuildEq() {
   E.p.eqDirty = true;
 }
 
-static inline void runNam(NamSlot* s, double* in, double* out, int n) {
+static inline void runNam(NamSlot* s, double* in, double* out, int n, float userDb) {
   double* ip[1] = {in};
   double* op[1] = {out};
   s->dsp->process(ip, op, n);
-  for (int i = 0; i < n; i++) out[i] *= s->trim;
+  const double g = s->trim * std::pow(10.0, userDb / 20.0);
+  for (int i = 0; i < n; i++) out[i] *= g;
 }
 
 // ── Hilo de audio ────────────────────────────────────────────────────────────
+static void processBlock(const float* in, int inCh, float* out, int outCh, ma_uint32 frames);
 static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames) {
   auto t0 = std::chrono::steady_clock::now();
   float* out = (float*)pOut;
@@ -221,6 +225,15 @@ static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames)
     return;
   }
 
+  processBlock(in, inCh, out, outCh, frames);
+  double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+  double load = us / (frames / SR * 1e6);
+  float prev = E.cpu.load();
+  E.cpu = (float)std::max(load, prev * 0.98);
+}
+
+// La cadena completa. La usan el audio en directo y el render sin conexión (mismo sonido).
+static void processBlock(const float* in, int inCh, float* out, int outCh, ma_uint32 frames) {
   // Coeficientes nuevos de EQ, si los hay (sin esperar nunca).
   if (E.p.eqDirty.load() && E.eqMx.try_lock()) {
     E.lowCut.copyCoefs(E.nLowCut); E.highCut.copyCoefs(E.nHighCut); E.bass.copyCoefs(E.nBass);
@@ -259,9 +272,9 @@ static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames)
   double* cur = E.bufA.data();
   double* nxt = E.bufB.data();
   NamSlot* ped = E.pedal.load();
-  if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n); std::swap(cur, nxt); }
+  if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n, E.p.pedalLevel.load()); std::swap(cur, nxt); }
   NamSlot* am = E.amp.load();
-  if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n); std::swap(cur, nxt); }
+  if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n, E.p.ampLevel.load()); std::swap(cur, nxt); }
 
   // 3) gabinete, filtros, EQ, volumen y limitador
   Fir* fir = E.cab.load();
@@ -288,11 +301,6 @@ static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames)
   }
   for (ma_uint32 i = n; i < frames; i++) for (int c = 0; c < outCh; c++) out[i * outCh + c] = 0;
   E.peakIn = pkIn; E.peakOut = pOutPk;
-
-  double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-  double load = us / (frames / SR * 1e6);
-  float prev = E.cpu.load();
-  E.cpu = (float)std::max(load, prev * 0.98);
 }
 
 // ── Dispositivos ─────────────────────────────────────────────────────────────
@@ -395,6 +403,55 @@ static bool startAudio(const json& c) {
 static void retireLater(NamSlot* old) { if (!old) return; std::thread([old] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); delete old; }).detach(); }
 static void retireLater(Fir* old) { if (!old) return; std::thread([old] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); delete old; }).detach(); }
 
+// Señal de prueba fija: rasgueos de guitarra sintéticos (Karplus-Strong), nivel de guitarra directa
+// (pico ≈ −6 dBFS, RMS ≈ −27 dBFS). Sirve para medir el volumen y el consumo de cada modelo.
+static const std::vector<double>& testSignal() {
+  static std::vector<double> sig;
+  if (!sig.empty()) return sig;
+  const double notes[][6] = {{82.41, 123.47, 164.81, 207.65, 246.94, 329.63}, {110.0, 164.81, 220.0, 277.18, 329.63, 440.0},
+                             {146.83, 220.0, 293.66, 369.99, 440.0, 587.33}, {98.0, 146.83, 196.0, 246.94, 293.66, 392.0}};
+  const int len = (int)(SR * 3.2);
+  sig.assign(len, 0.0);
+  uint32_t rng = 12345;
+  auto rnd = [&]() { rng = rng * 1664525u + 1013904223u; return ((rng >> 8) & 0xFFFF) / 32768.0 - 1.0; };
+  for (int chord = 0; chord < 4; chord++) {
+    int start = (int)(chord * 0.8 * SR);
+    for (int s = 0; s < 6; s++) {
+      int period = (int)(SR / notes[chord][s]);
+      std::vector<double> buf(period);
+      for (double& v : buf) v = rnd() * 0.5;
+      int off = start + s * (int)(0.012 * SR);  // rasgueo: cuerdas separadas 12 ms
+      double prev = 0;
+      for (int i = 0, k = 0; off + i < len && i < (int)(0.8 * SR); i++, k = (k + 1) % period) {
+        double v = buf[k];
+        double nv = 0.4985 * (v + prev);  // filtro de amortiguación
+        prev = v; buf[k] = nv;
+        sig[off + i] += v * 0.16;
+      }
+    }
+  }
+  return sig;
+}
+static double rmsDb(const double* x, size_t n) { double s = 0; for (size_t i = 0; i < n; i++) s += x[i] * x[i]; return s > 0 ? 10 * std::log10(s / n) : -180; }
+
+// Pasa la señal de prueba por el modelo: devuelve volumen de salida (dB RMS) y consumo (fracción de tiempo real).
+static void probeModel(nam::DSP* dsp, double& outDb, double& load) {
+  const auto& sig = testSignal();
+  std::vector<double> out(sig.size());
+  dsp->Reset(SR, 512);
+  auto t0 = std::chrono::steady_clock::now();
+  for (size_t o = 0; o < sig.size(); o += 512) {
+    int n = (int)std::min<size_t>(512, sig.size() - o);
+    double* ip[1] = {const_cast<double*>(&sig[o])};
+    double* op[1] = {&out[o]};
+    dsp->process(ip, op, n);
+  }
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  load = ms / (sig.size() / SR * 1000.0);
+  size_t skip = (size_t)(0.1 * SR);
+  outDb = rmsDb(out.data() + skip, out.size() - skip);
+}
+
 static void loadNam(const json& c) {
   std::string slot = c.value("slot", "amp"), name = c.value("name", "");
   try {
@@ -404,15 +461,23 @@ static void loadNam(const json& c) {
     s->dsp = nam::get_dsp(c.at("model"));
     if (!s->dsp) throw std::runtime_error("modelo vacío");
     double expected = s->dsp->GetExpectedSampleRate();
+    double meta = s->dsp->HasLoudness() ? s->dsp->GetLoudness() : std::nan("");
+    // Volumen medido con la misma señal para todos los modelos: así cambiar de modelo no da saltos.
+    // Ampli → −20 dB RMS; pedal → mismo nivel que le entra (como un pedal con el volumen a la unidad).
+    double outDb = 0, load = 0;
+    probeModel(s->dsp.get(), outDb, load);
+    const auto& sig = testSignal();
+    double inDb = rmsDb(sig.data() + (size_t)(0.1 * SR), sig.size() - (size_t)(0.1 * SR));
+    double target = slot == "pedal" ? inDb : -20.0;
+    double trimDb = std::clamp(target - outDb, -36.0, 36.0);
+    s->trim = (float)std::pow(10.0, trimDb / 20.0);
     int maxBlock = E.running ? (int)std::max(E.dev.playback.internalPeriodSizeInFrames, E.dev.capture.internalPeriodSizeInFrames) * 2 : 1024;
     s->dsp->Reset(SR, std::min(std::max(maxBlock, 128), MAXF));
-    double loud = s->dsp->HasLoudness() ? s->dsp->GetLoudness() : std::nan("");
-    if (std::isfinite(loud)) s->trim = (float)std::pow(10.0, std::clamp(-18.0 - loud, -24.0, 24.0) / 20.0);
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     NamSlot* old = (slot == "pedal" ? E.pedal : E.amp).exchange(s.release());
     retireLater(old);
-    send({{"ev", "nam"}, {"slot", slot}, {"ok", true}, {"name", name}, {"loudness", std::isfinite(loud) ? json(loud) : json(nullptr)},
-          {"expectedRate", expected}, {"loadMs", ms}});
+    send({{"ev", "nam"}, {"slot", slot}, {"ok", true}, {"name", name}, {"loudness", std::isfinite(meta) ? json(meta) : json(nullptr)},
+          {"measuredDb", outDb}, {"trimDb", trimDb}, {"cpu", load}, {"expectedRate", expected}, {"loadMs", ms}});
   } catch (const std::exception& e) {
     send({{"ev", "nam"}, {"slot", slot}, {"ok", false}, {"name", name}, {"message", e.what()}});
   }
@@ -445,6 +510,7 @@ static void setParams(const json& c) {
   auto b = [&](const char* k, std::atomic<bool>& a) { if (c.contains(k)) a = c[k].get<bool>(); };
   f("input", E.p.inputDb); f("gate", E.p.gateDb); f("volume", E.p.volumeDb);
   b("gateOn", E.p.gateOn); b("pedalOn", E.p.pedalOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn);
+  f("pedalLevel", E.p.pedalLevel); f("ampLevel", E.p.ampLevel);
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
   rebuildEq();
 }
@@ -458,6 +524,80 @@ static void measure() {
   long at = E.measureResult.load();
   if (at < 0) send({{"ev", "measure"}, {"ok", false}, {"message", "El clic no volvió: ¿está activado el loopback de la pedalera?"}});
   else send({{"ev", "measure"}, {"ok", true}, {"frames", at}, {"ms", at / SR * 1000.0}});
+}
+
+// ── Render sin conexión: WAV de guitarra directa → cadena → WAV float 48 kHz ──
+static bool readWav(const std::string& path, std::vector<float>& mono, uint32_t& rate, std::string& err) {
+  FILE* f = _wfopen(std::filesystem::path(std::u8string((const char8_t*)path.c_str())).c_str(), L"rb");
+  if (!f) { err = "No se pudo abrir " + path; return false; }
+  std::vector<uint8_t> b; uint8_t tmp[65536]; size_t r;
+  while ((r = fread(tmp, 1, sizeof tmp, f)) > 0) b.insert(b.end(), tmp, tmp + r);
+  fclose(f);
+  auto u16 = [&](size_t o) { return (uint32_t)(b[o] | (b[o + 1] << 8)); };
+  auto u32 = [&](size_t o) { return (uint32_t)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | ((uint32_t)b[o + 3] << 24)); };
+  if (b.size() < 12 || memcmp(b.data(), "RIFF", 4) || memcmp(b.data() + 8, "WAVE", 4)) { err = "No es WAV"; return false; }
+  uint32_t fmt = 0, ch = 0, bits = 0; size_t ds = 0, dl = 0;
+  for (size_t o = 12; o + 8 <= b.size();) {
+    uint32_t sz = u32(o + 4);
+    if (!memcmp(&b[o], "fmt ", 4)) { fmt = u16(o + 8); ch = u16(o + 10); rate = u32(o + 12); bits = u16(o + 22); if (fmt == 0xFFFE && sz >= 26) fmt = u16(o + 32); }
+    else if (!memcmp(&b[o], "data", 4)) { ds = o + 8; dl = std::min<size_t>(sz, b.size() - ds); }
+    o += 8 + sz + (sz & 1);
+  }
+  if (!ds || !ch || !bits) { err = "WAV incompleto"; return false; }
+  size_t bps = bits / 8, n = dl / (bps * ch);
+  mono.resize(n);
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t* q = &b[ds + i * bps * ch];
+    float v = 0;
+    if (fmt == 3 && bits == 32) memcpy(&v, q, 4);
+    else if (bits == 16) v = (int16_t)(q[0] | (q[1] << 8)) / 32768.0f;
+    else if (bits == 24) { int32_t x = q[0] | (q[1] << 8) | (q[2] << 16); if (x & 0x800000) x -= 0x1000000; v = x / 8388608.0f; }
+    else if (bits == 32) { int32_t x; memcpy(&x, q, 4); v = x / 2147483648.0f; }
+    mono[i] = v;
+  }
+  return true;
+}
+static bool writeWav(const std::string& path, const std::vector<float>& st) {  // estéreo intercalado
+  FILE* f = _wfopen(std::filesystem::path(std::u8string((const char8_t*)path.c_str())).c_str(), L"wb");
+  if (!f) return false;
+  uint32_t data = (uint32_t)(st.size() * 4), rate = (uint32_t)SR;
+  auto w32 = [&](uint32_t v) { fwrite(&v, 4, 1, f); };
+  auto w16 = [&](uint16_t v) { fwrite(&v, 2, 1, f); };
+  fwrite("RIFF", 1, 4, f); w32(36 + data); fwrite("WAVEfmt ", 1, 8, f); w32(16); w16(3); w16(2); w32(rate); w32(rate * 8); w16(8); w16(32);
+  fwrite("data", 1, 4, f); w32(data); fwrite(st.data(), 4, st.size(), f);
+  fclose(f);
+  return true;
+}
+static void render(const json& c) {
+  if (E.running) { send({{"ev", "render"}, {"ok", false}, {"message", "Para el audio antes de renderizar"}}); return; }
+  std::vector<float> in; uint32_t rate = 0; std::string err;
+  if (!readWav(c.value("in", ""), in, rate, err)) { send({{"ev", "render"}, {"ok", false}, {"message", err}}); return; }
+  if (rate != 48000) { send({{"ev", "render"}, {"ok", false}, {"message", "El WAV de entrada tiene que ser de 48 kHz"}}); return; }
+  // Estado limpio, como al arrancar el audio.
+  E.gEnv = 0; E.gGain = 1; E.gOpen = true; E.gHold = 0; E.sIn = dbToLin(E.p.inputDb.load()); E.sVol = dbToLin(E.p.volumeDb.load()); E.limGain = 1;
+  E.sCab = (E.cab.load() && E.p.cabOn.load()) ? 1.0f : 0.0f;
+  resetModels(128);
+  std::vector<float> out(in.size() * 2);
+  auto t0 = std::chrono::steady_clock::now();
+  for (size_t o = 0; o < in.size(); o += 128) {
+    ma_uint32 n = (ma_uint32)std::min<size_t>(128, in.size() - o);
+    processBlock(&in[o], 1, &out[o * 2], 2, n);
+  }
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  double peak = 0, sum = 0, peakIn = 0, sumIn = 0; size_t bad = 0, clip = 0;
+  for (size_t i = 0; i < in.size(); i++) {
+    float y = out[i * 2];
+    if (!std::isfinite(y)) bad++;
+    if (std::fabs(y) >= 0.97f) clip++;
+    peak = std::max(peak, (double)std::fabs(y)); sum += (double)y * y;
+    peakIn = std::max(peakIn, (double)std::fabs(in[i])); sumIn += (double)in[i] * in[i];
+  }
+  auto db = [](double v) { return v > 1e-9 ? 20 * std::log10(v) : -180.0; };
+  bool ok = writeWav(c.value("out", ""), out);
+  resetModels(1024);
+  send({{"ev", "render"}, {"ok", ok}, {"seconds", in.size() / SR}, {"renderMs", ms}, {"realtimeX", (in.size() / SR * 1000.0) / ms},
+        {"inPeakDb", db(peakIn)}, {"inRmsDb", db(std::sqrt(sumIn / in.size()))},
+        {"outPeakDb", db(peak)}, {"outRmsDb", db(std::sqrt(sum / in.size()))}, {"nonFinite", bad}, {"nearClip", clip}});
 }
 
 // ── Medidores (20 por segundo) ───────────────────────────────────────────────
@@ -496,6 +636,7 @@ int main() {
       else if (cmd == "ir_clear") { retireLater(E.cab.exchange(nullptr)); rebuildEq(); send({{"ev", "ir"}, {"ok", true}, {"cleared", true}}); }
       else if (cmd == "set") setParams(c);
       else if (cmd == "measure") measure();
+      else if (cmd == "render") render(c);
       else if (cmd == "quit") break;
       else sendError("cmd", "Orden desconocida: " + cmd);
     } catch (const std::exception& e) { sendError(cmd, e.what()); }

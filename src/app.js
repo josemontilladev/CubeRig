@@ -7,6 +7,7 @@
 
 import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
 import * as dev from './device.js';
+import { fitChain } from './fit.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
@@ -98,7 +99,7 @@ function drawCables() {
   const board = $('#board'), svg = $('#cables');
   const br = board.getBoundingClientRect();
   const nodes = [...$('#chain').children];
-  const ch = $('#chain'), W = Math.max(board.clientWidth, ch.offsetWidth), H = Math.max(board.clientHeight, ch.offsetHeight);
+  svg.style.width = svg.style.height = '0'; fitChain(board, $('#chain')); const W = board.scrollWidth, H = board.scrollHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
   let d = '';
   for (let i = 0; i < nodes.length - 1; i++) {

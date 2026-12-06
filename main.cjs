@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const readline = require('readline');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { createRemote } = require('./remote.cjs');
 
 const ALLOWED = new Set(['midi', 'midiSysex', 'media', 'speaker-selection']);
 const ROOT = path.join(__dirname, 'src');
@@ -40,6 +41,19 @@ ipcMain.on('engine:nam', (_e, { slot, name, text }) => {
   if (!t.startsWith('{') || !t.endsWith('}')) { toWin({ ev: 'nam', slot, ok: false, name, message: 'El archivo no es un modelo .nam' }); return; }
   write(`{"cmd":"nam","slot":${JSON.stringify(slot)},"name":${JSON.stringify(String(name || ''))},"model":${t.replace(/[\r\n]+/g, ' ')}}`);
 });
+// ── Control desde el móvil (red local) ──
+let remote = null;
+const getRemote = () => remote || (remote = createRemote({
+  storeDir: app.getPath('userData'),
+  onCommand: (cmd) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('remote:cmd', cmd); },
+  onClients: (n) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('remote:clients', n); },
+}));
+ipcMain.handle('remote:start', async () => { try { return await getRemote().start(); } catch (err) { return { on: false, error: err.message }; } });
+ipcMain.handle('remote:stop', () => { getRemote().stop(); return getRemote().info(); });
+ipcMain.handle('remote:info', () => getRemote().info());
+ipcMain.handle('remote:rotate', () => getRemote().rotateKey());
+ipcMain.on('remote:state', (_e, st) => { if (remote && st && typeof st === 'object') remote.setState(st); });
+
 app.on('before-quit', () => { if (engine) { try { engine.stdin.write('{"cmd":"quit"}' + NL); } catch (_) {} setTimeout(() => { try { engine?.kill(); } catch (_) {} }, 800); } });
 
 function createWindow() {

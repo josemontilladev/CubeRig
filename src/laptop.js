@@ -2,6 +2,7 @@
 // Modo portátil: el sonido lo hace el motor nativo (bin/cuberig-engine.exe) con la
 // Cube Baby como tarjeta de sonido. Cadena:
 //   Entrada → Puerta → Pedal (NAM) → Amp (NAM) → Gabinete (IR) → EQ → Salida
+// (el orden de pedal, amp, gabinete y EQ se puede cambiar arrastrándolos, aquí o desde el móvil)
 // Aquí solo va la interfaz; el audio no pasa por la ventana (por eso no hay latencia
 // del navegador). Ajustes, modelos e IR se recuerdan en este equipo.
 // ─────────────────────────────────────────────────────────────────────────
@@ -34,7 +35,17 @@ const BLOCKS = [
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
 ];
 
+// Bloques que se pueden reordenar (la entrada va siempre primero).
+export const MOVABLE = ['pedal', 'amp', 'cab', 'eq'];
+const validOrder = (o) => Array.isArray(o) && o.length === MOVABLE.length && MOVABLE.every((id) => o.includes(id));
+// Rangos de cada ajuste (para la ventana y para lo que llega del móvil).
+export const LT_RANGES = {
+  input: [-24, 24], gate: [-96, -20], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], ampLevel: [-12, 12],
+};
+const LT_BOOLS = ['gateOn', 'pedalOn', 'ampOn', 'cabOn'];
+
 const S = {
+  order: (() => { const o = ld('cuberig.lt.order', null); return validOrder(o) ? o : [...MOVABLE]; })(),
   mode: ld('cuberig.mode', 'pedal'),
   sel: 'amp',
   running: false,
@@ -58,7 +69,7 @@ const saveP = () => sv('cuberig.lt.params', S.p);
 // ── Motor ────────────────────────────────────────────────────────────────
 const send = (m) => E?.send(m);
 function pushAll() {
-  send({ cmd: 'set', ...S.p });
+  send({ cmd: 'set', ...S.p, order: S.order });
   for (const slot of ['amp', 'pedal']) { const t = localStorage.getItem('cuberig.lt.' + slot + '.nam'); if (t && S[slot]) E.loadNam(slot, S[slot].name, t); }
   if (S.cab) send({ cmd: 'ir', name: S.cab.name, rate: 48000, samples: floatsToBase64(S.cab.samples) });
 }
@@ -206,8 +217,12 @@ function blockHtml(b) {
 }
 function paintChain() {
   const c = $('#lt-chain'); if (!c) return;
-  c.innerHTML = `${meterHtml('in', 'IN')}${BLOCKS.map(blockHtml).join('')}${meterHtml('out', 'OUT')}`;
-  c.querySelectorAll('.fx').forEach((b) => b.classList.toggle('sel', b.dataset.fx === S.sel));
+  const blocks = [BLOCKS[0], ...S.order.map((id) => BLOCKS.find((b) => b.id === id))];
+  c.innerHTML = `${meterHtml('in', 'IN')}${blocks.map(blockHtml).join('')}${meterHtml('out', 'OUT')}`;
+  c.querySelectorAll('.fx').forEach((b) => {
+    b.classList.toggle('sel', b.dataset.fx === S.sel);
+    if (MOVABLE.includes(b.dataset.fx)) { b.draggable = true; b.title = 'Arrastra para cambiar el orden de la cadena'; }
+  });
   requestAnimationFrame(drawCables);
   paintMeters();
 }
@@ -227,6 +242,62 @@ function drawCables() {
 }
 
 function setP(k, v) { S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v }); }
+function setOrder(o) {
+  if (!validOrder(o) || o.join() === S.order.join()) return;
+  S.order = [...o]; sv('cuberig.lt.order', S.order);
+  send({ cmd: 'set', order: S.order }); paintChain();
+}
+// Arrastrar un bloque sobre otro en la ventana: se coloca en su sitio.
+function initDrag(chain) {
+  let dragId = null;
+  chain.addEventListener('dragstart', (e) => {
+    const b = e.target.closest('[data-fx]'); if (!b || !MOVABLE.includes(b.dataset.fx)) return;
+    dragId = b.dataset.fx; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-cuberig-block', dragId);
+    requestAnimationFrame(() => b.classList.add('dragging'));
+  });
+  chain.addEventListener('dragend', () => { dragId = null; chain.querySelectorAll('.dragging, .drop-before, .drop-after').forEach((x) => x.classList.remove('dragging', 'drop-before', 'drop-after')); });
+  const target = (e) => {
+    const b = e.target.closest('[data-fx]'); if (!b || !dragId || !MOVABLE.includes(b.dataset.fx) || b.dataset.fx === dragId) return null;
+    const r = b.getBoundingClientRect(); return { b, after: e.clientX > r.left + r.width / 2 };
+  };
+  chain.addEventListener('dragover', (e) => {
+    if (!dragId) return;
+    e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move';
+    chain.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    const t = target(e); if (t) t.b.classList.add(t.after ? 'drop-after' : 'drop-before');
+  });
+  chain.addEventListener('drop', (e) => {
+    if (!dragId) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = target(e); if (!t) return;
+    const o = S.order.filter((id) => id !== dragId);
+    o.splice(o.indexOf(t.b.dataset.fx) + (t.after ? 1 : 0), 0, dragId);
+    setOrder(o);
+  });
+}
+
+// ── Control desde el móvil ──────────────────────────────────────────────
+const blockName = (id) => (id === 'amp' ? S.amp?.name : id === 'pedal' ? S.pedal?.name : id === 'cab' ? S.cab?.name : '') || '';
+export const laptopRemote = {
+  state: () => ({
+    running: S.running, starting: S.starting, engine: !!E, order: S.order, p: S.p, ranges: LT_RANGES,
+    blocks: Object.fromEntries(BLOCKS.map((b) => [b.id, { name: b.name, loaded: b.id === 'input' || b.id === 'eq' || !!S[b.id], model: blockName(b.id), on: isOn(b) }])),
+    meter: S.running ? { in: Math.round(S.meter.in), out: Math.round(S.meter.out), gate: !!S.meter.gate } : null,
+    latency: S.running ? latencyText() : '',
+  }),
+  apply(c) {
+    if (c.t === 'lt.set' && LT_RANGES[c.k] && Number.isFinite(c.v)) {
+      const [lo, hi] = LT_RANGES[c.k]; setP(c.k, Math.round(Math.min(hi, Math.max(lo, c.v)) * 2) / 2);
+    } else if (c.t === 'lt.set' && LT_BOOLS.includes(c.k) && typeof c.v === 'boolean') {
+      setP(c.k, c.v); paintChain();
+    } else if (c.t === 'lt.order') setOrder(c.order);
+    else if (c.t === 'lt.power') { if (S.running) stopAudio(); else if (!S.starting) startAudio(); return; }
+    else return;
+    if (S.mode === 'laptop') schedulePaint();
+  },
+};
+let paintQueued = false;
+function schedulePaint() { if (paintQueued) return; paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintChain(); renderDetail(); }); }
 function toggle(id) {
   const key = { input: 'gateOn', pedal: 'pedalOn', amp: 'ampOn', cab: 'cabOn' }[id]; if (!key) return;
   setP(key, !S.p[key]); paintChain(); if (S.sel === id) renderDetail();
@@ -321,6 +392,7 @@ export function initLaptop({ toast: t }) {
     const b = e.target.closest('[data-fx]'); if (!b) return;
     S.sel = b.dataset.fx; paintChain(); renderDetail();
   });
+  initDrag($('#lt-chain'));
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   window.addEventListener('drop', (e) => { if (onWindowDrop(e)) e.stopImmediatePropagation(); }, true);
   window.addEventListener('resize', () => requestAnimationFrame(drawCables));

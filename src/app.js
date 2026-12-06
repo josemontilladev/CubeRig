@@ -11,6 +11,7 @@ import { fitChain } from './fit.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
+import { initRemote } from './remote.js';
 import { parseWav, prepareIr, livePayload, response, parseIrRecord, toWav } from './ir.js';
 
 const $ = (s) => document.querySelector(s);
@@ -320,5 +321,29 @@ dev.onDevice((e) => {
 function renderAll() { renderPresets(); renderChain(); renderDetail(); paintDirty(); }
 renderAll(); paintStatus();
 initLaptop({ toast });
+
+// ── Control desde el móvil: lo que ve y lo que puede tocar en modo pedalera ──
+let remotePaint = false;
+const pedalAdapter = {
+  state: () => ({
+    connected: dev.state.connected, cur: S.cur, names: S.names, presets: S.presets, dirty: dirty(),
+    params: Object.fromEntries(Object.entries(PARAMS).map(([k, v]) => [k, { min: v.min, max: v.max, name: v.name || '' }])),
+    effects: EFFECTS.map((e) => ({ id: e.id, name: e.name, kind: e.kind, color: e.color, desc: e.desc, params: e.params, model: e.model || null, sw: e.sw })),
+    models: AMP_MODELS, cabs: CABS,
+  }),
+  apply(c) {
+    if (c.t === 'pd.preset' && Number.isInteger(c.i) && c.i >= 0 && c.i < PRESET_COUNT) S.cur = c.i;
+    else if (c.t === 'pd.set' && Object.hasOwn(PARAMS, c.k) && Number.isFinite(c.v)) {
+      const i = Number.isInteger(c.i) && c.i >= 0 && c.i < PRESET_COUNT ? c.i : S.cur;
+      S.presets[i][c.k] = clampParam(c.k, Math.round(c.v));
+      dev.setLive(i, c.k, S.presets[i][c.k]);
+      if (c.k === 'ir' && S.ir?.onPedal) S.ir.onPedal = false;
+    } else if (c.t === 'pd.save') { if (!$('#btn-save').disabled) $('#btn-save').click(); return; }
+    else return;
+    // Repinta una vez por fotograma aunque lleguen muchas órdenes seguidas (un deslizador).
+    if (!remotePaint) { remotePaint = true; requestAnimationFrame(() => { remotePaint = false; renderAll(); }); }
+  },
+};
+initRemote({ pedalAdapter, toast });
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();

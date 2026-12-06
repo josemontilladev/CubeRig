@@ -134,6 +134,8 @@ struct Params {
   std::atomic<bool> gateOn{true}, pedalOn{true}, ampOn{true}, cabOn{true};
   std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
   std::atomic<float> pedalLevel{0}, ampLevel{0};   // ajuste fino del usuario por modelo (dB)
+  // Orden de la cadena: 4 bloques de 4 bits (0 pedal, 1 amp, 2 cab, 3 EQ), el primero en los bits bajos.
+  std::atomic<uint32_t> order{0x3210};
   std::atomic<bool> eqDirty{true};
 };
 
@@ -268,23 +270,35 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   }
   E.gateOpenFlag = E.gGain > 0.5f;
 
-  // 2) NAM pedal y NAM amp
+  // 2) bloques en el orden elegido: pedal NAM, amp NAM, gabinete (con sus filtros) y EQ
   double* cur = E.bufA.data();
   double* nxt = E.bufB.data();
-  NamSlot* ped = E.pedal.load();
-  if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n, E.p.pedalLevel.load()); std::swap(cur, nxt); }
-  NamSlot* am = E.amp.load();
-  if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n, E.p.ampLevel.load()); std::swap(cur, nxt); }
-
-  // 3) gabinete, filtros, EQ, volumen y limitador
   Fir* fir = E.cab.load();
   const float cabT = (fir && E.p.cabOn.load()) ? 1.0f : 0.0f;
+  const uint32_t order = E.p.order.load();
+  for (int k = 0; k < 4; k++) {
+    switch ((order >> (k * 4)) & 0xF) {
+      case 0: { NamSlot* ped = E.pedal.load();
+        if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n, E.p.pedalLevel.load()); std::swap(cur, nxt); } break; }
+      case 1: { NamSlot* am = E.amp.load();
+        if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n, E.p.ampLevel.load()); std::swap(cur, nxt); } break; }
+      case 2:
+        for (int i = 0; i < n; i++) {
+          float x = (float)cur[i];
+          E.sCab += (cabT - E.sCab) * sm;
+          if (fir) { float w = fir->run(x); x = x * (1 - E.sCab) + w * E.sCab; }
+          cur[i] = E.highCut.run(E.lowCut.run(x));
+        }
+        break;
+      case 3:
+        for (int i = 0; i < n; i++) cur[i] = E.presence.run(E.treble.run(E.mid.run(E.bass.run((float)cur[i]))));
+        break;
+    }
+  }
+
+  // 3) volumen y limitador
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];
-    E.sCab += (cabT - E.sCab) * sm;
-    if (fir) { float w = fir->run(x); x = x * (1 - E.sCab) + w * E.sCab; }
-    x = E.lowCut.run(x); x = E.highCut.run(x);
-    x = E.bass.run(x); x = E.mid.run(x); x = E.treble.run(x); x = E.presence.run(x);
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
     // Limitador: baja rápido si pasa de −1 dBFS, sube despacio. Y un recorte suave por si acaso.
@@ -512,6 +526,18 @@ static void setParams(const json& c) {
   b("gateOn", E.p.gateOn); b("pedalOn", E.p.pedalOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn);
   f("pedalLevel", E.p.pedalLevel); f("ampLevel", E.p.ampLevel);
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
+  if (c.contains("order") && c["order"].is_array()) {
+    // Lista con «pedal», «amp», «cab» y «eq», cada uno una vez; si no, se ignora.
+    static const char* names[4] = {"pedal", "amp", "cab", "eq"};
+    uint32_t o = 0; int seen = 0, k = 0;
+    for (auto& v : c["order"]) {
+      if (!v.is_string() || k >= 4) { seen = -1; break; }
+      int id = -1; for (int j = 0; j < 4; j++) if (v.get<std::string>() == names[j]) id = j;
+      if (id < 0 || (seen & (1 << id))) { seen = -1; break; }
+      seen |= 1 << id; o |= (uint32_t)id << (k++ * 4);
+    }
+    if (seen == 0xF) E.p.order = o;
+  }
   rebuildEq();
 }
 
@@ -625,7 +651,8 @@ int main() {
     if (line.empty()) continue;
     json c;
     try { c = json::parse(line); } catch (const std::exception& e) { sendError("parse", e.what()); continue; }
-    std::string cmd = c.value("cmd", "");
+    if (!c.is_object() || !c.contains("cmd") || !c["cmd"].is_string()) { sendError("parse", "Se esperaba un objeto con «cmd»"); continue; }
+    std::string cmd = c["cmd"].get<std::string>();
     try {
       if (cmd == "devices") send(listDevices());
       else if (cmd == "start") startAudio(c);

@@ -224,3 +224,40 @@ body.mode-laptop .lt-detail { display: grid; }
 ::-webkit-scrollbar-corner { background: transparent; }
 .lt-model-body { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .lt-model-body dl { flex: 1 1 300px; }
+
+/* Reordenar la cadena arrastrando (modo portátil) */
+.lt-board .fx[draggable="true"] { cursor: grab; }
+.fx.dragging { opacity: .35; }
+.fx.drop-before::before, .fx.drop-after::after { content: ''; position: absolute; top: -6px; bottom: -6px; width: 4px; border-radius: 2px; background: #5fd3c7; box-shadow: 0 0 12px rgba(95, 211, 199, .7); }
+.fx.drop-before::before { left: -29px; }
+.fx.drop-after::after { right: -29px; }
+
+/* Control desde el móvil: botón de la cabecera y ventana con el QR */
+.btn-remote { display: inline-flex; align-items: center; gap: 8px; }
+.btn-remote svg { opacity: .85; }
+.btn-remote.live { border-color: rgba(95, 211, 199, .55); color: #9ff0e6; }
+.btn-remote .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #5fd3c7; color: #062120; font: 700 11px/18px var(--body); font-style: normal; text-align: center; }
+.remote-panel { position: fixed; top: 70px; right: 22px; z-index: 20; width: min(360px, calc(100vw - 44px)); max-height: calc(100vh - 90px); overflow: auto; padding: 18px 20px 20px; border-radius: 14px;
+  background: #112a2b; border: 1px solid var(--line2); box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+.remote-panel[hidden] { display: none; }
+.rp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.rp-head b { font: 600 17px var(--display); }
+.rp-x { width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--dim); font-size: 22px; line-height: 1; }
+.rp-x:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+.rp-text, .rp-note { margin: 0 0 14px; color: var(--dim); font-size: 13px; line-height: 1.5; }
+.rp-note { margin: 12px 0 0; font-size: 12px; color: var(--dim2); }
+.rp-err { margin: 0 0 12px; color: #ffb4ae; font-size: 13px; }
+.rp-wide { width: 100%; }
+.rp-qr { width: 216px; margin: 4px auto 12px; padding: 10px; border-radius: 12px; background: #fff; }
+.rp-qr svg { display: block; width: 100%; height: auto; }
+.rp-url { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.rp-url code, .rp-more code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px; user-select: text; }
+.rp-status { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+.rp-status .dot { width: 8px; height: 8px; box-shadow: none; background: rgba(255, 255, 255, .25); }
+.rp-status .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.rp-more { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
+.rp-more summary { cursor: pointer; margin-bottom: 6px; }
+.rp-more div { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+.rp-more small { color: var(--dim2); white-space: nowrap; }
+.rp-actions { display: flex; gap: 10px; }
+.rp-actions .btn { flex: 1; }

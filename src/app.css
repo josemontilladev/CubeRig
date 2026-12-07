@@ -888,3 +888,46 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .btn-update[hidden] { display: none; }
 #app-ver { cursor: pointer; }
 #app-ver:hover { color: var(--text); }
+
+/* Modo pedalera: el panel de abajo tiene la misma altura con cualquier efecto. El gabinete se adapta
+   al hueco (la gráfica crece o encoge) en lugar de empujar el tablero hacia arriba. */
+#detail { height: clamp(200px, 31vh, 258px); grid-template-rows: minmax(0, 1fr); }
+#detail > * { min-height: 0; }
+#detail .detail-ctl:has(.irpanel) { justify-content: flex-start; gap: 10px; }
+#detail .irpanel { flex: 1 1 0; min-height: 0; padding: 10px 14px; }
+#detail .irpanel-main { min-height: 0; gap: 4px; }
+#detail .irpanel .irg { flex: 1 1 0; min-height: 36px; height: auto; }
+#detail .irpanel .irw { flex: none; height: 22px; }
+#detail .irpanel .irph { flex: 1 1 0; height: auto; min-height: 0; }
+#detail .irpanel-side { gap: 8px; min-height: 0; justify-content: center; }
+#detail .irpanel-side > .btn, #detail .irsave-row .btn, #detail .irsave-row :is(select, .csel) { height: 32px; }
+#detail .irbtns .btn { height: 30px; padding: 0 10px; }
+#detail .irsave { padding-top: 8px; gap: 6px; margin-top: 2px; }
+/* Controles del gabinete en dos columnas bajas: caben en la altura fija del panel. */
+#detail .irpanel { grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; }
+#detail .irpanel-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-content: center; }
+#detail .irpanel-side > * { grid-column: 1 / -1; min-width: 0; }
+#detail .irpanel-side:has(.irdist) > :is(.irsel, .irdist, .btn-try, .irbtns) { grid-column: auto; }
+#detail .irpanel-side > .irside-t { display: none; }
+#detail .irpanel-side .irsel :is(select, .csel) { max-width: none; }
+#detail .irpanel-side .irdist { gap: 6px; }
+#detail .irpanel-side .irdist output { min-width: 34px; text-align: right; }
+#detail .irpanel-side .btn-try { height: 32px; padding: 0 10px; }
+#detail .irbtns .btn { flex: 1; min-width: 0; }
+#detail .irsave { padding: 0; margin: 0; border: 0; }
+#detail .irsave > .irside-t { display: none; }
+#detail .irstats { font-size: 11.5px; }
+@media (max-width: 1180px) { #detail .irpanel { grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; } }
+.irpanel-head span b.irkept { display: inline; font: inherit; font-weight: 600; color: var(--text); }
+.irpanel-head > div > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#detail .irpanel .irw { height: 18px; }
+#detail .irbtns .btn { white-space: nowrap; padding: 0 6px; }
+#detail .irsave .note { display: none; }
+#detail .irpanel-side .btn-try { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1180px) {
+  #detail .irpanel { grid-template-columns: minmax(0, 1fr) 360px; }
+  #detail .irpanel :is(.irg, .irw, .irph) { display: none; }
+  #detail .irpanel-main { justify-content: center; }
+}
+#detail { height: clamp(220px, 31vh, 258px); overflow: auto; }
+#detail .detail-ctl { justify-content: safe center; }

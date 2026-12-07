@@ -1,10 +1,2 @@
-- Triple B cambia entre modo Pedalera y Portátil también con la pedalera en PRESET (CubeRig reconoce qué preset carga cada pisada).
-- En modo Pedalera con la pedalera en PRESET, la pestaña de arriba (A, B, C) sigue al preset que cargas con el pie.
-- B+C a la vez ya no cuenta como dos pisadas: no cambia de escena y el indicador pasa a PRESET.
-- Copiar una escena en otra te lleva a la escena copiada, para que la veas seleccionada.
-- El indicador de arriba muestra siempre LIVE y PRESET juntos: se ilumina el modo en el que está la pedalera, y si CubeRig aún no lo sabe los dos quedan apagados (con borde punteado) hasta que pisas un footswitch.
-- Indicador LIVE / PRESET arriba: dice en todo momento qué hacen los footswitches (escenas y bancos, encender y apagar efectos, o cambiar de preset). Al pulsarlo sale una chuleta con los cuatro casos y el tuyo resaltado. Si estás en modo portátil con la pedalera en PRESET, se pone naranja y te recuerda pisar B+C.
-- Al cambiar la pedalera entre LIVE y PRESET (B+C) sale un aviso también en modo pedalera.
-- Afinador (modo portátil): botón «Afinador» en la barra de abajo o pisa A tres veces seguidas. Nota grande, aguja de ±50 cents y verde cuando está afinada; la salida queda en silencio mientras afinas.
-- Cambio entre modo pedalera y portátil con el pie: pisa B tres veces seguidas. Dos pisadas seguidas en cualquier footswitch pasan de banco.
-- Sin pedalera, el aviso sugiere revisar que esté encendida y el cable USB.
+- Modo Pedalera: el panel de abajo tiene la misma altura con todos los efectos. El del gabinete ya no se estira ni encoge el tablero: sus controles van en dos columnas y la gráfica se adapta al hueco.
+- En pantallas pequeñas, si un panel no cabe, se desplaza en vez de cortarse.

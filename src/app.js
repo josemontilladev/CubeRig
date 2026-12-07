@@ -210,11 +210,10 @@ function irPanelHtml() {
       : `<div class="irph">${S.cabLoading != null ? 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %' : dev.state.connected ? 'Este gabinete está vacío' : 'Conecta la pedalera para ver su IR'}</div>`;
     return `<div class="irpanel">
       <div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(CABS[n])}</b><span>${n === 0 ? 'Gabinete apagado' : rec && !rec.empty ? `Guardada en la pedalera · ${irNames()[n] ? esc(shortName(irNames()[n])) : rec.flag === 1 ? 'de fábrica' : 'tuya'} · distancia ${Math.round(rec.distance * 100)} %` : 'Guardada en la pedalera'}</span></div></div>${graph}</div>
-      <div class="irpanel-side"><b class="irside-t">Usa tu propia IR</b><span class="note">Un WAV de gabinete. CubeRig lo ajusta a la pedalera; también puedes arrastrarlo aquí.</span>
-        <button type="button" class="btn btn-primary" data-ir="pick">Importar WAV…</button>
+      <div class="irpanel-side"><b class="irside-t" title="Un WAV de gabinete. CubeRig lo ajusta a la pedalera; también puedes arrastrarlo aquí.">Usa tu propia IR</b>
+        <button type="button" class="btn btn-primary" data-ir="pick" title="Un WAV de gabinete. CubeRig lo ajusta a la pedalera; también puedes arrastrarlo aquí.">Importar tu IR (WAV)…</button>
         ${libSelect()}
-        <button type="button" class="btn btn-ghost btn-t3k" data-ir="store" title="Buscar y descargar IR en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000">Descargar IR</button>
-        ${rec && !rec.empty ? '<button type="button" class="btn btn-ghost" data-ir="export">Exportar esta IR (WAV)</button>' : ''}
+        <div class="irbtns"><button type="button" class="btn btn-ghost btn-t3k" data-ir="store" title="Buscar y descargar IR en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000">Descargar</button>${rec && !rec.empty ? `<button type="button" class="btn btn-ghost" data-ir="export" title="Exportar esta IR (WAV)">${icon('download')}Exportar</button>` : ''}</div>
         ${n > 0 && slotChanged(n) ? `<button type="button" class="btn btn-ghost" data-ir="restore" data-n="${n}"${dev.state.connected && !S.irSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Volver a la IR original'}</button>` : ''}</div></div>`;
   }
   const p = ir.prep, pct = (v) => (v * 100).toFixed(1).replace('.', ',') + ' %';
@@ -225,10 +224,9 @@ function irPanelHtml() {
   const canSave = dev.state.connected && !sending && !S.irSave && !cabsBusy;
   return `<div class="irpanel">
     <div class="irpanel-main">
-      <div class="irpanel-head"><div><b title="${esc(ir.name)}">${esc(shortName(ir.name))}</b><span>${esc(src)}</span></div>
+      <div class="irpanel-head"><div><b title="${esc(ir.name)}">${esc(shortName(ir.name))}</b><span title="${esc(src + ' · ' + fix + ' · conserva ' + pct(p.kept) + ' de la energía en 10,7 ms')}">${esc(src)} · conserva <b class="irkept">${pct(p.kept)}</b></span></div>
         <span class="irtag${ir.onPedal ? ' on' : ''}">${ir.onPedal ? 'Sonando en la pedalera' : 'Sin probar'}</span></div>
       ${irGraph(p.samples)}
-      <div class="irstats"><span>Conserva <b>${pct(p.kept)}</b> de la energía en 10,7 ms</span><span>${esc(fix)}</span></div>
     </div>
     <div class="irpanel-side">
       <label class="irsel">Ajuste <select data-ir="mode">
@@ -240,8 +238,8 @@ function irPanelHtml() {
       <div class="irbtns"><button type="button" class="btn btn-text" data-ir="pick">${icon('folder')}Otra IR…</button><button type="button" class="btn btn-text" data-ir="clear">${icon('trash')}Quitar</button></div>
       <div class="irsave"><b class="irside-t">Guardar en la pedalera</b>
         <div class="irsave-row"><select data-ir="slot" aria-label="Hueco de la pedalera">${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<option value="${k}"${k === slotPick ? ' selected' : ''}>${esc(slotLabel(k))}</option>`).join('')}</select>
-        <button type="button" class="btn btn-primary" data-ir="save"${canSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Guardar'}</button></div>
-        <span class="note">${!dev.state.connected ? 'Conecta la pedalera para probarla o guardarla.' : cabsBusy ? 'Leyendo las IR de la pedalera… ' + Math.round((S.cabLoading || 0) * 100) + ' %' : '«Probar» no guarda. «Guardar» la deja en la pedalera, también sin el PC.'}</span></div>
+        <button type="button" class="btn btn-primary" data-ir="save" title="«Probar» no guarda. «Guardar» la deja en la pedalera, también sin el PC."${canSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Guardar'}</button></div>
+        ${!dev.state.connected ? '<span class="note">Conecta la pedalera para probarla o guardarla.</span>' : cabsBusy ? `<span class="note">Leyendo las IR de la pedalera… ${Math.round((S.cabLoading || 0) * 100)} %</span>` : ''}</div>
     </div></div>`;
 }
 

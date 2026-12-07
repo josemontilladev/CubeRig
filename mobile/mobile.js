@@ -41,10 +41,6 @@
   const num = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');
   const fmtDb = (v) => (v > 0 ? '+' : '') + num(v) + ' dB';
   const modLabel = (v) => (v < 7 ? 'Chorus ' + (7 - v) : v > 8 ? 'Phaser ' + (v - 8) : 'Apagada');
-  const ICON = {
-    grip: '<svg viewBox="0 0 20 20" aria-hidden="true"><g fill="currentColor"><circle cx="7" cy="5" r="1.6"/><circle cx="13" cy="5" r="1.6"/><circle cx="7" cy="10" r="1.6"/><circle cx="13" cy="10" r="1.6"/><circle cx="7" cy="15" r="1.6"/><circle cx="13" cy="15" r="1.6"/></g></svg>',
-    chev: '<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  };
 
   // ── Piezas comunes ─────────────────────────────────────────────────────
   function slider(scope, k, label, min, max, step, v, fmt) {
@@ -52,82 +48,113 @@
       <input type="range" data-scope="${scope}" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}"></div>`;
   }
   const FMT = {};
-  function block({ id, name, sub, color, movable, sw, open, panel, off }) {
-    return `<section class="blk${open ? ' open' : ''}${off ? ' off' : ''}" data-id="${id}">
-      <div class="row">
-        ${movable == null ? '' : `<button type="button" class="handle${movable ? '' : ' fixed'}" ${movable ? 'aria-label="Arrastra para mover ' + esc(name) + '"' : 'tabindex="-1" aria-hidden="true"'}>${ICON.grip}</button>`}
-        <button type="button" class="row-main" data-open="${id}" aria-expanded="${!!open}"><i class="chip" data-c="${color}"></i><span><b>${esc(name)}</b><small>${esc(sub || '')}</small></span>${ICON.chev}</button>
-        ${sw ? `<button type="button" class="sw${sw.on ? ' on' : ''}" data-sw="${id}" aria-pressed="${!!sw.on}" aria-label="Encender o apagar ${esc(name)}"${sw.disabled ? ' disabled' : ''}></button>` : '<span class="sw-gap"></span>'}
-      </div>
-      <div class="panel">${open ? panel() : ''}</div></section>`;
+  const SUB = {};                        // texto bajo cada miniatura, se recalcula al mover un control
+
+  // Miniaturas: dibujo propio con CSS (pedal, ampli, gabinete), con el color de cada bloque.
+  const AMP_PANEL = { brit: '#c9a24a', american: '#c9ced2', tweed: '#d9b979', copper: '#b87443', metal: '#7d8288', cream: '#e8dfc8' };
+  function art(kind, o = {}) {
+    if (kind === 'amp') return `<span class="g g-amp" data-c="${o.panel || AMP_PANEL.brit}"><span class="ap"><i></i><i></i><i></i><i></i></span><span class="grill"></span><i class="led"></i></span>`;
+    if (kind === 'cab') return `<span class="g g-cab"><span class="spk"></span><i class="led"></i></span>`;
+    const knobs = `<span class="kn">${'<i></i>'.repeat(o.knobs || 2)}</span>`;
+    const face = kind === 'eq' ? '<span class="eqs"><i></i><i></i><i></i><i></i></span>' : knobs;
+    return `<span class="g g-stomp${o.empty ? ' vacant' : ''}" data-c="${o.color || '#5b6770'}"${o.ink ? ` data-ink="${o.ink}"` : ''}><i class="led"></i>${face}<em>${esc(o.label || '')}</em><i class="fsw"></i></span>`;
   }
+  function tile({ id, name, kind, look, on, sel, movable, empty }) {
+    return `<button type="button" class="t${sel ? ' sel' : ''}${on ? ' on' : ' off'}${movable ? ' mv' : ''}${empty ? ' vacant' : ''}" data-pick="${id}" aria-pressed="${!!sel}" aria-label="${esc(name)}">
+      ${art(kind, look)}<b>${esc(name)}</b><small data-sub="${id}">${esc(SUB[id] ? SUB[id]() : '')}</small></button>`;
+  }
+  function editor({ id, name, title, kind, look, sw, body, moves }) {
+    return `<section class="ed" data-ed="${id}">
+      <div class="ed-head">${art(kind, look)}<div class="ed-t"><b>${esc(name)}</b><small data-sub="${id}">${esc(title || (SUB[id] ? SUB[id]() : ''))}</small></div>
+        ${sw ? `<button type="button" class="sw${sw.on ? ' on' : ''}" data-sw="${id}" aria-pressed="${!!sw.on}" aria-label="Encender o apagar ${esc(name)}"${sw.disabled ? ' disabled' : ''}></button>` : ''}</div>
+      <div class="ed-body">${body}</div>${moves || ''}</section>`;
+  }
+  const board = (tiles, hint, n) => `<div class="hint"><b>Cadena</b><span>${hint}</span></div><div class="board${n === 5 ? ' n5' : ''}" data-board>${tiles}</div>`;
 
   // ── Modo portátil ──────────────────────────────────────────────────────
   const LT = {
-    input: { color: '#5b6770', desc: 'Nivel de la guitarra y puerta de ruido.' },
-    pedal: { color: '#3f9b5a', desc: 'Pedal capturado con NAM (overdrive, distorsión, fuzz…).' },
-    amp: { color: '#e8a93a', desc: 'Amplificador NAM.' },
-    cab: { color: '#8f7a64', desc: 'Gabinete: la IR que cargaste en el PC.' },
-    eq: { color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida.' },
+    input: { color: '#7b858c', knobs: 2, label: 'In' },
+    pedal: { color: '#3f9b5a', knobs: 3 },
+    amp: {}, cab: {},
+    eq: { color: '#4f7fd9' },
   };
   const ltSwKey = { input: 'gateOn', pedal: 'pedalOn', pedal2: 'pedal2On', pedal3: 'pedal3On', amp: 'ampOn', cab: 'cabOn' };
+  const ltKind = (id) => (id === 'amp' ? 'amp' : id === 'cab' ? 'cab' : id === 'eq' ? 'eq' : 'stomp');
+  function ltLook(id) {
+    const b = st.laptop.blocks[id], l = b.look || {};
+    if (id === 'amp') return { panel: AMP_PANEL[l.amp] };
+    if (id === 'input' || id === 'eq') return { ...LT[id], label: id === 'eq' ? 'EQ' : 'In' };
+    if (id === 'cab') return {};
+    return { color: b.loaded ? l.color || LT.pedal.color : '#3a3d40', ink: l.ink, knobs: 3, empty: !b.loaded, label: b.loaded ? (l.title || b.model || '').split(' ')[0] : '' };
+  }
   function laptopView() {
     const L = st.laptop, p = L.p, R = L.ranges;
     const rng = (k, label, fmt = fmtDb) => { FMT['lt.' + k] = fmt; return slider('lt', k, label, R[k][0], R[k][1], k === 'gate' ? 1 : 0.5, p[k], fmt); };
+    const ids = ['input', ...L.order];
+    if (!ids.includes(ui.open.laptop)) ui.open.laptop = L.order.includes('amp') ? 'amp' : ids[0];
+    const selId = ui.open.laptop;
+    for (const id of ids) {
+      const b = L.blocks[id];
+      SUB[id] = () => (id === 'input' ? (p.gateOn ? 'Puerta ' + Math.round(p.gate) + ' dB' : 'Sin puerta') : id === 'eq' ? 'Vol ' + fmtDb(p.volume) : b.loaded ? (b.look?.title || b.model) : 'Vacío');
+    }
     const panels = {
       input: () => `${rng('input', 'Entrada')}${rng('gate', 'Umbral de la puerta', (v) => Math.round(v) + ' dB')}`,
-      pedal: () => (L.blocks.pedal.loaded ? rng('pedalLevel', 'Nivel') : '<p>Sin modelo. Arrastra un .nam de pedal a CubeRig en el PC.</p>'),
+      pedal: () => (L.blocks.pedal.loaded ? rng('pedalLevel', 'Nivel') : '<p>Sin modelo. Carga un .nam de pedal desde la biblioteca de CubeRig en el PC.</p>'),
       pedal2: () => rng('pedal2Level', 'Nivel'),
       pedal3: () => rng('pedal3Level', 'Nivel'),
-      amp: () => (L.blocks.amp.loaded ? rng('ampLevel', 'Nivel') : '<p>Sin modelo. Arrastra un .nam de amplificador a CubeRig en el PC.</p>'),
-      cab: () => `<p>${L.blocks.cab.loaded ? 'IR completa, sin el límite de la pedalera. Apágalo si el modelo del ampli ya trae gabinete.' : 'Sin IR. Arrastra un WAV a CubeRig en el PC.'}</p>`,
-      eq: () => `${rng('bass', 'Graves')}${rng('mid', 'Medios')}${rng('treble', 'Agudos')}${rng('presence', 'Presencia')}${rng('volume', 'Volumen')}`,
+      amp: () => (L.blocks.amp.loaded ? rng('ampLevel', 'Nivel') : '<p>Sin modelo. Carga un .nam de amplificador en CubeRig en el PC.</p>'),
+      cab: () => `<p>${L.blocks.cab.loaded ? 'IR completa, sin el límite de la pedalera. Apágalo si el modelo del ampli ya trae gabinete.' : 'Sin IR. Carga un WAV en CubeRig en el PC.'}</p>`,
+      eq: () => `<div class="two">${rng('bass', 'Graves')}${rng('mid', 'Medios')}${rng('treble', 'Agudos')}${rng('presence', 'Presencia')}</div>${rng('volume', 'Volumen')}`,
     };
-    const one = (id, movable) => {
-      const b = L.blocks[id], idx = L.order.indexOf(id);
-      const sub = id === 'input' ? (p.gateOn ? 'Puerta encendida' : 'Puerta apagada') : id === 'eq' ? 'Tono y volumen' : b.loaded ? b.model : 'Vacío';
-      const open = ui.open.laptop === id;
-      const panel = () => `${panels[id]()}${movable ? `<div class="moves"><button type="button" data-move="-1" data-of="${id}"${idx === 0 ? ' disabled' : ''}>Mover antes</button><button type="button" data-move="1" data-of="${id}"${idx === L.order.length - 1 ? ' disabled' : ''}>Mover después</button></div>` : ''}`;
-      return block({ id, name: b.name, sub, color: (LT[id] || LT.pedal).color, movable, open, panel, off: id !== 'eq' && !b.on,
-        sw: ltSwKey[id] ? { on: p[ltSwKey[id]] && (id === 'input' || b.loaded), disabled: id !== 'input' && !b.loaded } : null });
-    };
+    const tiles = ids.map((id) => { const b = L.blocks[id]; return tile({ id, name: b.name, kind: ltKind(id), look: ltLook(id), on: id === 'eq' || b.on, sel: id === selId, movable: id !== 'input', empty: !b.loaded }); }).join('');
+    const sb = L.blocks[selId], idx = L.order.indexOf(selId);
+    const moves = selId === 'input' ? '' : `<div class="moves"><button type="button" data-move="-1" data-of="${selId}"${idx <= 0 ? ' disabled' : ''}>‹ Antes</button><button type="button" data-move="1" data-of="${selId}"${idx === L.order.length - 1 ? ' disabled' : ''}>Después ›</button></div>`;
+    const ed = editor({ id: selId, name: sb.name, kind: ltKind(selId), look: ltLook(selId), body: panels[selId] ? panels[selId]() : '', moves,
+      sw: ltSwKey[selId] ? { on: p[ltSwKey[selId]] && (selId === 'input' || sb.loaded), disabled: selId !== 'input' && !sb.loaded } : null });
     const power = !L.engine ? '<p class="notice">El motor de audio no está disponible en el PC.</p>'
-      : `<div class="power"><button type="button" class="btn ${L.running ? 'btn-stop' : 'btn-primary'}" data-power${L.starting ? ' disabled' : ''}>${L.starting ? 'Arrancando…' : L.running ? 'Parar audio' : 'Encender audio'}</button>
-        <div class="meters"><div class="meter">In<div><i data-meter="in"></i></div></div><div class="meter">Out<div><i data-meter="out"></i></div></div></div>
-        <div class="lat" data-lat>${esc(L.latency || (L.running ? '' : 'Audio parado'))}</div></div>`;
+      : `<div class="power"><button type="button" class="pw${L.running ? ' on' : ''}" data-power${L.starting ? ' disabled' : ''} aria-label="${L.running ? 'Parar audio' : 'Encender audio'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v7.5"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/></svg></button>
+        <div class="pw-r"><div class="pw-t">${L.starting ? 'Arrancando…' : L.running ? 'Audio encendido' : 'Audio parado'}<span class="lat" data-lat>${esc(L.latency || '')}</span></div>
+        <div class="meters"><div class="meter">In<div><i data-meter="in"></i></div></div><div class="meter">Out<div><i data-meter="out"></i></div></div></div></div></div>`;
     const SC = L.scenes;
-    // Igual que en el escritorio: pestañas A · B · C (el footswitch que las elige) y el banco, compacto, a la derecha.
     const scenes = SC ? `<div class="hint"><b>Escena</b>${SC.names.length > 3
         ? `<div class="bank"><button type="button" data-bank="-1" aria-label="Banco anterior">‹</button><span>Banco <b>${Math.floor(SC.active / 3) + 1}</b> de ${SC.names.length / 3}</span><button type="button" data-bank="1" aria-label="Banco siguiente">›</button></div>`
         : `<span>${SC.footswitches ? 'Footswitches A · B · C' : 'Pisa A, B o C en la pedalera'}</span>`}</div>
       <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${'ABC'[j]}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
-    return `${power}${scenes}
-      <div class="hint"><b>Cadena</b><span>Arrastra ⠿ para cambiar el orden</span></div>
-      <div class="chain" data-chain="laptop"><div class="end">Guitarra</div>${one('input', false)}${L.order.map((id) => one(id, true)).join('')}<div class="end">Salida</div></div>`;
+    return `${power}${scenes}${board(tiles, 'Toca para editar · mantén pulsado para mover', ids.length)}${ed}`;
   }
 
   // ── Modo pedalera ──────────────────────────────────────────────────────
   const SW_NAME = { sw1: 'Drive', sw2: 'FX', sw3: 'Amb' };
+  const PD_PANEL = ['american', 'american', 'tweed', 'brit', 'metal', 'brit', 'metal', 'copper', 'cream'];
   function pedalView() {
     const D = st.pedal, P = D.presets[D.cur], PR = D.params;
     const rng = (k, label, fmt = (v) => String(v)) => { FMT['pd.' + k] = fmt; return slider('pd', k, label || PR[k].name, PR[k].min, PR[k].max, 1, P[k], fmt); };
     const opts = (k, list) => `<div class="opts">${list.map((n, i) => `<button type="button" data-set="${k}" data-v="${i}" class="${P[k] === i ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
     const panels = {
-      amp: () => `${opts('type', D.models)}${rng('gain')}${rng('tone')}${rng('volume')}`,
+      amp: () => `${opts('type', D.models)}<div class="two">${rng('gain')}${rng('tone')}</div>${rng('volume')}`,
       cab: () => opts('ir', D.cabs),
       mod: () => rng('mod', 'Modulación', modLabel),
-      delay: () => `${rng('time')}${rng('fb')}${rng('mix')}`,
+      delay: () => `${rng('time')}<div class="two">${rng('fb')}${rng('mix')}</div>`,
       reverb: () => rng('reverb'),
     };
-    const shared = (e) => D.effects.filter((x) => x.sw === e.sw && x.id !== e.id).map((x) => x.name).join(', ');
-    const sub = (e) => (e.id === 'amp' ? `${D.models[P.type]} · ganancia ${P.gain}` : e.id === 'cab' ? D.cabs[P.ir] : e.id === 'mod' ? modLabel(P.mod) : e.id === 'delay' ? `Tiempo ${P.time} · repeticiones ${P.fb}` : `Cantidad ${P.reverb}`);
-    const list = D.effects.map((e) => block({ id: e.id, name: e.name, sub: sub(e), color: e.color, movable: null, open: ui.open.pedal === e.id, off: !P[e.sw],
-      sw: { on: !!P[e.sw] }, panel: () => `${panels[e.id]()}<p>${shared(e) ? `Interruptor ${SW_NAME[e.sw]}: se enciende y apaga junto con ${esc(shared(e))}.` : `Interruptor ${SW_NAME[e.sw]} de la pedalera.`}</p>` })).join('');
+    const cur = () => D.presets[D.cur];
+    SUB.amp = () => D.models[cur().type];
+    SUB.cab = () => D.cabs[cur().ir];
+    SUB.mod = () => modLabel(cur().mod);
+    SUB.delay = () => `Tiempo ${cur().time} · Rep. ${cur().fb}`;
+    SUB.reverb = () => `Nivel ${cur().reverb}`;
+    const kind = (e) => (e.id === 'amp' ? 'amp' : e.id === 'cab' ? 'cab' : 'stomp');
+    const look = (e) => (e.id === 'amp' ? { panel: AMP_PANEL[PD_PANEL[P.type]] } : { color: e.color, knobs: e.id === 'delay' ? 3 : 1, label: e.name });
+    if (!D.effects.some((e) => e.id === ui.open.pedal)) ui.open.pedal = 'amp';
+    const sel = D.effects.find((e) => e.id === ui.open.pedal);
+    const shared = D.effects.filter((x) => x.sw === sel.sw && x.id !== sel.id).map((x) => x.name).join(', ');
+    const tiles = D.effects.map((e) => tile({ id: e.id, name: e.name, kind: kind(e), look: look(e), on: !!P[e.sw], sel: e === sel })).join('');
+    const ed = editor({ id: sel.id, name: sel.name, kind: kind(sel), look: look(sel), sw: { on: !!P[sel.sw] },
+      body: `${panels[sel.id]()}<p>${shared ? `Interruptor ${SW_NAME[sel.sw]}: se enciende y apaga junto con ${esc(shared)}.` : `Interruptor ${SW_NAME[sel.sw]} de la pedalera.`}</p>` });
     return `${D.connected ? '' : '<p class="notice">La pedalera no está conectada al PC: los cambios se ven, pero no suenan.</p>'}
       <div class="presets">${D.names.map((n, i) => `<button type="button" data-preset="${i}" class="${i === D.cur ? 'on' : ''}"><b>${'ABC'[i]}</b><span>${esc(n)}</span></button>`).join('')}</div>
       ${D.dirty ? `<div class="savebar"><span>Cambios sin guardar</span><button type="button" class="btn btn-save${armed() ? ' armed' : ''}" data-save${D.connected ? '' : ' disabled'}>${armed() ? 'Toca otra vez para confirmar' : 'Guardar en la pedalera'}</button></div>` : ''}
-      <div class="hint"><b>Efectos</b><span>En la pedalera el orden es fijo</span></div>
-      <div class="chain">${list}</div>`;
+      ${board(tiles, 'Toca un efecto para editarlo', D.effects.length)}${ed}`;
   }
 
   // ── Pintado: estructura solo si cambió; valores siempre (sin romper un gesto) ──
@@ -138,15 +165,16 @@
     let key;
     if (mode === 'laptop') {
       const L = st.laptop;
-      key = JSON.stringify(['lt', L.scenes, L.order, ui.open.laptop, L.running, L.starting, L.engine, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.pedal2On, L.p.pedal3On, L.p.ampOn, L.p.cabOn]);
+      key = JSON.stringify(['lt', L.scenes, L.order, ui.open.laptop, L.running, L.starting, L.engine, L.latency ? 1 : 0, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.pedal2On, L.p.pedal3On, L.p.ampOn, L.p.cabOn]);
     } else {
       const D = st.pedal, P = D.presets[D.cur];
-      key = JSON.stringify(['pd', D.cur, D.names, ui.open.pedal, D.connected, D.dirty, P.type, P.ir, P.sw1, P.sw2, P.sw3, ui.open.pedal ? null : [P.gain, P.mod, P.time, P.fb, P.reverb]]);
+      key = JSON.stringify(['pd', D.cur, D.names, ui.open.pedal, D.connected, D.dirty, armed(), P.type, P.ir, P.sw1, P.sw2, P.sw3]);
     }
     if (key !== structKey) {
       structKey = key; app.innerHTML = (mode === 'laptop' ? laptopView() : pedalView()) + '<p class="foot">Los cambios se aplican al momento en CubeRig.</p>';
       // Colores y rellenos por código: la política de seguridad de la página no deja estilos en línea.
       app.querySelectorAll('[data-c]').forEach((c) => c.style.setProperty('--c', c.dataset.c));
+      app.querySelectorAll('[data-ink]').forEach((c) => c.style.setProperty('--ink', c.dataset.ink));
       app.querySelectorAll('input[type=range]').forEach(fillRange);
     }
     updateValues();
@@ -160,12 +188,14 @@
       if (v == null || +r.value === v) return;
       r.value = v; fillRange(r); const o = app.querySelector(`[data-out="${id}"]`); if (o) o.textContent = FMT[id] ? FMT[id](v) : v;
     });
+    subs();
     if (st.mode === 'laptop') {
       const m = st.laptop.meter;
       for (const k of ['in', 'out']) { const i = app.querySelector(`[data-meter="${k}"]`); if (i) i.style.transform = `scaleX(${m ? Math.max(0, Math.min(1, (m[k] + 60) / 60)) : 0})`; }
-      const l = app.querySelector('[data-lat]'); if (l) l.textContent = st.laptop.latency || (st.laptop.running ? '' : 'Audio parado');
+      const l = app.querySelector('[data-lat]'); if (l) l.textContent = st.laptop.latency || '';
     }
   }
+  function subs() { app.querySelectorAll('[data-sub]').forEach((s) => { const f = SUB[s.dataset.sub]; if (!f) return; const t = f(); if (s.textContent !== t) s.textContent = t; }); }
   function fillRange(r) { r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min)) * 100 + '%'); }
 
   // ── Gestos ─────────────────────────────────────────────────────────────
@@ -176,10 +206,12 @@
     const o = app.querySelector(`[data-out="${id}"]`); if (o) o.textContent = FMT[id] ? FMT[id](v) : v;
     if (r.dataset.scope === 'lt') { st.laptop.p[r.dataset.k] = v; sendThrottled(id, { t: 'lt.set', k: r.dataset.k, v }); }
     else { st.pedal.presets[st.pedal.cur][r.dataset.k] = v; sendThrottled(id, { t: 'pd.set', i: st.pedal.cur, k: r.dataset.k, v }); }
+    subs();
   });
+  let justDragged = 0;
   app.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t || !st) return;
-    if (t.dataset.open) { const m = st.mode; ui.open[m] = ui.open[m] === t.dataset.open ? null : t.dataset.open; paint(); return; }
+    if (t.dataset.pick) { if (Date.now() - justDragged < 400) return; const m = st.mode; if (ui.open[m] !== t.dataset.pick) { ui.open[m] = t.dataset.pick; paint(); } return; }
     if (t.dataset.sw) {
       const id = t.dataset.sw;
       if (st.mode === 'laptop') { const k = ltSwKey[id]; st.laptop.p[k] = !st.laptop.p[k]; st.laptop.blocks[id].on = st.laptop.p[k] && st.laptop.blocks[id].loaded; send({ t: 'lt.set', k, v: st.laptop.p[k] }); }
@@ -202,33 +234,44 @@
   $('#modes').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (!b || !st) return; st.mode = b.dataset.mode; send({ t: 'mode', mode: b.dataset.mode }); paint(); });
   function setOrder(o) { st.laptop.order = o; send({ t: 'lt.order', order: o }); paint(); }
 
-  // Arrastrar por el asa: el bloque sigue al dedo y los demás le hacen hueco.
+  // Mantener pulsada una miniatura (modo portátil) la levanta: sigue al dedo y al soltarla
+  // se coloca donde marca la raya. La entrada no se mueve.
+  let lift = null;
   app.addEventListener('pointerdown', (e) => {
-    const h = e.target.closest('.handle'); if (!h || h.classList.contains('fixed') || !st || st.mode !== 'laptop') return;
-    const blk = h.closest('.blk'), chain = blk.parentElement;
-    const items = [...chain.querySelectorAll('.blk')].filter((b) => b.dataset.id !== 'input');
-    const from = items.indexOf(blk); if (from < 0) return;
-    e.preventDefault(); h.setPointerCapture(e.pointerId);
-    dragging = true; blk.classList.add('lift');
-    const startY = e.clientY, rects = items.map((b) => b.getBoundingClientRect()), gap = 8, hgt = rects[from].height + gap;
-    let to = from;
+    const t = e.target.closest('.t.mv'); if (!t || !st || st.mode !== 'laptop') return;
+    const x0 = e.clientX, y0 = e.clientY, pid = e.pointerId;
+    const timer = setTimeout(() => startLift(t, x0, y0, pid), 320);
+    const cancel = (ev) => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) { clearTimeout(timer); off(); } };
+    const off = () => { window.removeEventListener('pointermove', cancel); window.removeEventListener('pointerup', cancel); window.removeEventListener('pointercancel', cancel); };
+    window.addEventListener('pointermove', cancel); window.addEventListener('pointerup', cancel); window.addEventListener('pointercancel', cancel);
+  });
+  function startLift(t, x0, y0, pid) {
+    const tiles = [...app.querySelectorAll('.t.mv')], from = tiles.indexOf(t); if (from < 0) return;
+    dragging = true; t.classList.add('lift'); if (navigator.vibrate) navigator.vibrate(10);
+    try { t.setPointerCapture(pid); } catch (_) {}
+    const centers = tiles.map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    lift = { t, from, to: from, tiles };
     const move = (ev) => {
-      const dy = ev.clientY - startY;
-      blk.style.transform = `translateY(${dy}px)`;
-      const mid = rects[from].top + rects[from].height / 2 + dy;
-      to = from;
-      rects.forEach((r, i) => { if (i < from && mid < r.top + r.height / 2) to = Math.min(to, i); if (i > from && mid > r.top + r.height / 2) to = Math.max(to, i); });
-      items.forEach((b, i) => { if (b === blk) return; b.style.transform = i >= to && i < from ? `translateY(${hgt}px)` : i <= to && i > from ? `translateY(${-hgt}px)` : ''; });
+      t.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px) scale(1.06)`;
+      const cx = centers[from][0] + ev.clientX - x0, cy = centers[from][1] + ev.clientY - y0;
+      let best = from, bd = Infinity; centers.forEach(([x, y], i) => { const d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = i; } });
+      lift.to = best;
+      tiles.forEach((b, i) => { b.classList.toggle('drop-before', i === best && best < from); b.classList.toggle('drop-after', i === best && best > from); });
     };
     const end = () => {
-      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', end); h.removeEventListener('pointercancel', end);
-      items.forEach((b) => { b.style.transform = ''; b.classList.remove('lift'); });
-      dragging = false;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      window.removeEventListener('touchmove', block, { passive: false });
+      tiles.forEach((b) => { b.style.transform = ''; b.classList.remove('lift', 'drop-before', 'drop-after'); });
+      dragging = false; justDragged = Date.now();
+      const { to } = lift; lift = null;
       if (to !== from) { const o = [...st.laptop.order]; const [id] = o.splice(from, 1); o.splice(to, 0, id); structKey = ''; setOrder(o); if (navigator.vibrate) navigator.vibrate(12); }
       else paint();
     };
-    h.addEventListener('pointermove', move); h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
-  });
+    const block = (ev) => ev.preventDefault();
+    window.addEventListener('touchmove', block, { passive: false });
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+  app.addEventListener('contextmenu', (e) => { if (e.target.closest('.t')) e.preventDefault(); });
 
   if (!KEY) { app.innerHTML = '<p class="empty">Abre esta página escaneando el código QR de CubeRig.</p>'; return; }
   connect();

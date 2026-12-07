@@ -97,7 +97,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .endcap.hot b { color: var(--danger); }
 
 /* Panel del efecto */
-.detail { flex: none; display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 26px; margin: 14px 22px 0; padding: 18px 22px; border-radius: 14px; background: #151516; border: 1px solid var(--line); min-height: 200px; }
+.detail { flex: none; display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 26px; margin: 14px 22px 0; padding: 18px 22px; border-radius: 14px; background: #151516; border: 1px solid var(--line); min-height: clamp(200px, 31vh, 258px); }
 .detail-info small { color: var(--dim); font-size: 12px; font-weight: 500; }
 .detail-info h2 { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font: 600 30px/1 var(--display); color: var(--kc, var(--accent)); }
 .detail-info h2 .ic { width: 30px; height: 30px; stroke-width: 1.3; }

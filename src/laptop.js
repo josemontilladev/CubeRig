@@ -670,11 +670,19 @@ function onLibDrop(t) {
 }
 
 // ── Control desde el móvil ──────────────────────────────────────────────
+// Aspecto de la miniatura en el móvil: color del pedal (o panel del ampli) y nombre corto del equipo.
+function remoteLook(id) {
+  const m = S[id];
+  if (isPedal(id)) { const l = PEDAL_LOOKS[pedalLook(m)] || {}; return { color: m ? l.color : null, ink: l.ink, title: m ? (m.meta?.gear || shortName(m)) : '' }; }
+  if (id === 'amp') return { amp: ampLook(m), title: m ? (m.meta?.gear || shortName(m)) : '' };
+  if (id === 'cab') return { title: m ? shortName(m) : '' };
+  return null;
+}
 const blockName = (id) => (NAM_SLOTS.includes(id) || id === 'cab' ? S[id]?.name : '') || '';
 export const laptopRemote = {
   state: () => ({
     running: S.running, starting: S.starting, engine: !!E, order: S.order, p: S.p, ranges: LT_RANGES,
-    blocks: Object.fromEntries(BLOCKS.map((b) => [b.id, { name: b.name, loaded: b.id === 'input' || b.id === 'eq' || !!S[b.id], model: blockName(b.id), on: isOn(b) }])),
+    blocks: Object.fromEntries(BLOCKS.map((b) => [b.id, { name: b.name, loaded: b.id === 'input' || b.id === 'eq' || !!S[b.id], model: blockName(b.id), on: isOn(b), look: remoteLook(b.id) }])),
     meter: S.running ? { in: Math.round(S.meter.in), out: Math.round(S.meter.out), gate: !!S.meter.gate } : null,
     latency: S.running ? latencyText() : '',
     scenes: { active: S.sc.active, size: SCENE_N, names: S.sc.list.map((x) => x.name), footswitches: dev.fsWatch.running && dev.state.connected },

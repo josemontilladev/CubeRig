@@ -482,6 +482,8 @@ window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { ren
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };
 dev.onDevice((e) => {
+  // En PRESET: la pestaña de arriba sigue al preset que cargues con el pie (si se sabe cuál fue).
+  if (e.type === 'presetfs' && e.kind === 'load' && e.preset != null && e.preset !== S.cur) { S.cur = e.preset; renderAll(); return; }
   // Siempre, en los dos modos: la pedalera enciende o apaga la sección aunque CubeRig esté en modo portátil.
   if (e.type !== 'footswitch') return;
   P()[FS_SW[e.fs]] = e.on ? 1 : 0;

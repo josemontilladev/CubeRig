@@ -144,7 +144,9 @@ async function read(type, addr, len, ms = 2500) {
 const split = (data) => [0, 1, 2].map((i) => data.slice(i * PRESET_SIZE, i * PRESET_SIZE + PRESET_SIZE));
 
 /** Lee los 3 presets guardados (48 bytes). */
-export function readPresets() { return exclusive(async () => split(await read(5, 0, PRESET_SIZE * PRESET_COUNT))); }
+export function readPresets() { return exclusive(async () => { const r = split(await read(5, 0, PRESET_SIZE * PRESET_COUNT)); r.forEach((p, i) => { hints[i] = Array.from(p); }); return r; }); }
+// Copia de lo que tiene cada preset (tipo, ganancia, secciones): sirve para saber qué preset cargó una pisada en modo PRESET.
+const hints = [[], [], []];
 
 /** Lee lo que está sonando ahora (la copia en vivo de los 3 presets, con los cambios hechos en la pedalera). */
 export function readLive() { return exclusive(async () => split(await read(5, 0x80000000, PRESET_SIZE * PRESET_COUNT, 1500))); }
@@ -236,6 +238,7 @@ let pumping = false;
 export function setLive(preset, key, value) {
   if (!state.connected) return;
   pending.set(preset + ':' + key, { preset, key, value });
+  if (hints[preset]) hints[preset][liveAddr(preset, key) - 0x80000000 - preset * PRESET_SIZE] = value;
   if (!pumping) pump();
 }
 async function pump() {
@@ -252,6 +255,7 @@ async function pump() {
 /** Guarda los 3 presets en la memoria de la pedalera. */
 export async function saveAll(presets) {
   const data = presets.flatMap((p) => p.slice(0, PRESET_SIZE));
+  presets.forEach((p, i) => { hints[i] = Array.from(p.slice(0, PRESET_SIZE)); });
   await exclusive(() => write(5, 0, data, 10000));
 }
 
@@ -297,6 +301,25 @@ function setPresetMode(on) {
   if (fsWatch.presetMode === on && was) return;
   fsWatch.presetMode = on; emit({ type: 'presetmode', on });
 }
+// ¿Qué preset acaba de cargar la pedalera? Se compara lo que hay en su RAM (ganancia, tablas del tipo de
+// ampli y las 3 secciones) con los 3 presets. Las tablas no se pueden traducir a un tipo, pero se aprenden:
+// cuando un preset se reconoce sin duda, se apunta su huella. Si dos presets empatan, no se sabe (null).
+const tblSeen = [null, null, null];
+function whichPreset(gain, secs, tbl) {
+  const sc = hints.map((h, i) => {
+    if (!h.length) return -99;
+    let n = h[1] === gain ? 2 : 0;
+    // A = AMB (byte 10), B = FX (11), C = DRIVE (12)
+    [10, 11, 12].forEach((o, j) => { n += (h[o] ? 1 : 0) === (secs[j] ? 1 : 0) ? 1 : -3; });
+    if (tblSeen[i]) n += tblSeen[i] === tbl ? 3 : -4;
+    return n;
+  });
+  const best = Math.max(...sc); if (best < 2) return null;
+  const who = sc.flatMap((v, i) => (v === best ? [i] : []));
+  if (who.length !== 1) return null;
+  if (best >= 5) tblSeen[who[0]] = tbl;
+  return who[0];
+}
 // Latencia: en modo LIVE cada pisada se avisa en cuanto se lee (sin esperar al resto de la vuelta).
 // Si luego, en esa misma vuelta o la siguiente, se ve que era un preset cargándose, se avisa
 // «footswitch-revert» para deshacer el cambio, y desde ahí (modo PRESET) se espera a la vuelta entera.
@@ -304,6 +327,8 @@ function setPresetMode(on) {
 // contesta, se da por desconectada y se reintenta sola (ver reconnectLoop).
 async function fsLoop(gen) {
   const last = {}; let sig = null, cycle = 0, loadAt = -9, failRow = 0, calmUntil = 0, lastFast = -9;
+  // Modo PRESET: una pisada se da por terminada cuando una vuelta ya no trae cambios (pend).
+  let pend = false, prevZero = false, loaded = null, bcAt = -9, hold = null, chgAt = -9; const chAt = { A: -9, B: -9, C: -9 };
   while (fsWatch.running && gen === fsGen) {
     if (state.connected) {
       try {
@@ -328,13 +353,22 @@ async function fsLoop(gen) {
           if (r.preset) {
             const now = [d[r.preset.gain], ...d.slice(r.preset.from, r.preset.to)];
             if (sig) { let n = 0; now.forEach((v, i) => { if (v !== sig[i]) n++; }); if (now[0] !== sig[0] || n >= 4) presetLoad = true; }
-            sig = now;
+            sig = now; last.gain = now[0]; last.tbl = now.slice(1).join(',');
           }
         }
         failRow = 0;
         // Las tres secciones apagadas a la vez = bypass del preset (repisar el mismo footswitch en modo PRESET).
         const allOff = changed.length >= 2 && ['A', 'B', 'C'].every((k) => last[k] === 0);
+        const secs = ['A', 'B', 'C'].map((k) => last[k] || 0), zero = secs.every((v) => !v);
+        if (changed.length || presetLoad) log(`pies: ${changed.map((e) => e.fs + (e.on ? '+' : '-')).join(' ') || '—'}${presetLoad ? ' · carga preset' : ''} · secciones ${secs.join('')} · ${fsWatch.presetMode ? 'PRESET' : 'LIVE'}`);
+        for (const e of changed) chAt[e.fs] = cycle;
         if (presetLoad) loadAt = cycle;
+        // En PRESET, una sola sección que cambia puede ser la mitad de una pisada (cayó entre las dos lecturas):
+        // se espera una vuelta. Si no llega nada más, era una pisada en LIVE (la pedalera cambió de modo).
+        if (hold) {
+          const h = hold; hold = null;
+          if (!changed.length && !presetLoad && fsWatch.presetMode) { setPresetMode(false); pend = false; for (const e of h) emit(e); }
+        }
         // La pisada puede caer entre las dos lecturas: el preset se ve en una vuelta y la sección en la siguiente.
         if (cycle - loadAt <= 1 || allOff) {
           // Una pisada en LIVE nunca cambia ganancia ni tablas; si cambian junto con una sección, es un preset.
@@ -343,10 +377,29 @@ async function fsLoop(gen) {
             if (cycle - lastFast <= 1) { emit({ type: 'footswitch-revert' }); lastFast = -9; }
             setPresetMode(true);
           }
+        } else if (fsWatch.presetMode && changed.length === 1 && !zero && !prevZero && cycle - chgAt > 1) {
+          hold = changed;
+        } else if (fsWatch.presetMode && changed.length) {
+          // Sigue en PRESET: apagar el preset (repisar su footswitch) o volver a cargarlo no cambia ganancia ni tablas.
+        } else if (!fsWatch.presetMode && changed.some((e) => e.fs === 'B' || e.fs === 'C') && Math.abs(chAt.B - chAt.C) <= 1 && cycle - bcAt > 3) {
+          // B y C a la vez (en la misma vuelta o en la siguiente): es el cambio de modo LIVE → PRESET de la pedalera,
+          // no dos pisadas. Se deshacen las escenas que hubieran cambiado y se pasa a PRESET.
+          bcAt = cycle; emit({ type: 'footswitch-combo', keys: 'BC' }); setPresetMode(true); loaded = null;
+          log('B+C: la pedalera pasa a PRESET');
         } else {
           if (changed.length === 1) setPresetMode(false);
           for (const e of changed) if (!e.sent) emit(e);
         }
+        // En PRESET, cada pisada (cargar un preset o apagarlo) se avisa con el preset que fue, cuando se asienta.
+        if (fsWatch.presetMode && cycle !== bcAt && (changed.length || presetLoad)) pend = true;
+        else if (pend && fsWatch.presetMode) {
+          pend = false;
+          const kind = zero ? 'bypass' : 'load';
+          if (kind === 'load') loaded = { preset: whichPreset(last.gain, secs, last.tbl), sig: [last.gain, last.tbl, ...secs].join('|') };
+          const e = { type: 'presetfs', kind, preset: loaded ? loaded.preset : null, sig: loaded ? loaded.sig : null };
+          emit(e); log('PRESET: ' + (kind === 'load' ? 'carga' : 'apaga') + ' preset ' + (e.preset == null ? '?' : 'ABC'[e.preset]) + ' (secciones ' + secs.join('') + ', ganancia ' + last.gain + ')');
+        } else pend = false;
+        prevZero = zero; if (changed.length || presetLoad) chgAt = cycle;
         fsWatch.polls++; fsWatch.last = { ...last };
         fsWatch.readMs = fsWatch.readMs ? fsWatch.readMs * 0.9 + (performance.now() - c0) * 0.1 : performance.now() - c0;
       } catch (err) {

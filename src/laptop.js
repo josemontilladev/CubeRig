@@ -8,6 +8,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { fitChain } from './fit.js';
+import { stompHtml, ampHtml, cabHtml, cablesSvg, knobAngle, CAT } from './gear.js';
+import { icon } from './icons.js';
 import { knob } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { parseWav, prepareCabIr, floatsToBase64, base64ToFloats } from './ir.js';
@@ -58,6 +60,8 @@ function loadScenes() {
   if (sc && Array.isArray(sc.list) && sc.list.length >= SCENE_N && sc.list.length % SCENE_N === 0) {
     sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; if (!validOrder(x.order)) x.order = [...MOVABLE]; });
     sc.active = Math.min(sc.list.length - 1, Math.max(0, sc.active | 0));
+    // Cada banco tiene su Escena 1, 2 y 3 (antes se numeraban seguidas: 4, 5, 6…).
+    sc.list.forEach((x, i) => { if (/^Escena \d+$/.test(x.name)) x.name = `Escena ${(i % SCENE_N) + 1}`; });
     return sc;
   }
   // Primera vez: lo que había (un solo sonido) pasa a ser la escena 1 y se copia en las otras dos.
@@ -87,7 +91,9 @@ const cur = () => S.sc.list[S.sc.active];
 // Bancos: grupos de 3 escenas (A, B, C). La escena i es la letra i % 3 del banco i / 3.
 const banks = () => S.sc.list.length / SCENE_N;
 const bankOf = (i) => Math.floor(i / SCENE_N);
-const sceneLabel = (i) => `${bankOf(i) + 1}${FS_LETTERS[i % SCENE_N]}`;
+const sceneLabel = (i) => `Banco ${bankOf(i) + 1} · Escena ${(i % SCENE_N) + 1}`;
+// Nombre propio de la escena (si se lo pusiste); las de fábrica se llaman «Escena 1/2/3».
+const isDefaultName = (n) => /^Escena \d+$/.test(n);
 for (const k of ['p', 'order', 'amp', 'pedal', 'cab']) Object.defineProperty(S, k, { get: () => cur()[k], set: (v) => { cur()[k] = v; } });
 const irSamples = new Map();   // clave de IR → muestras (para dibujar la curva)
 const saveScenes = () => { const { needsMigration, ...rest } = S.sc; sv('cuberig.lt.scenes', rest); };
@@ -155,7 +161,7 @@ function addBank() {
   if (banks() >= MAX_BANKS) { toast(`Como mucho ${MAX_BANKS} bancos`, true); return; }
   // El banco nuevo empieza como copia del actual, para retocarlo en lugar de empezar de cero.
   const b = bankOf(S.sc.active), n = S.sc.list.length;
-  const add = S.sc.list.slice(b * SCENE_N, b * SCENE_N + SCENE_N).map((x, j) => ({ ...clone(x), name: `Escena ${n + j + 1}` }));
+  const add = S.sc.list.slice(b * SCENE_N, b * SCENE_N + SCENE_N).map((x, j) => ({ ...clone(x), name: isDefaultName(x.name) ? `Escena ${j + 1}` : x.name }));
   S.sc.list.push(...add);
   setScene(n + (S.sc.active % SCENE_N), 'bank');
   toast(`Banco ${banks()} creado (copia del banco ${b + 1})`);
@@ -312,13 +318,13 @@ function paintTop() {
   paintMeters();
 }
 
-function meterHtml(id, label) { return `<div class="lt-meter" data-meter="${id}"><div class="lt-meter-bar"><i></i></div><span>${label}</span></div>`; }
+function meterHtml(id, label) { return `<div class="endcap lt-meter" data-meter="${id}"><span class="cap-anchor"><span class="lt-meter-bar"><i></i></span><b>${label}</b></span></div>`; }
 function paintMeters() {
   const set = (id, db) => {
     const m = document.querySelector(`[data-meter="${id}"] i`); if (!m) return;
     const t = Math.max(0, Math.min(1, (db + 60) / 60));
     m.style.transform = `scaleY(${t})`;
-    m.parentElement.parentElement.classList.toggle('hot', db > -3);
+    m.closest('.endcap').classList.toggle('hot', db > -3);
   };
   set('in', S.running ? S.meter.in : -120); set('out', S.running ? S.meter.out : -120);
   const c = document.querySelector('[data-ref="cpu"]'); if (c) c.textContent = S.running ? `Procesador ${Math.round((S.meter.cpu || 0) * 100)} %` : '';
@@ -326,21 +332,20 @@ function paintMeters() {
 }
 
 const isOn = (b) => (b.id === 'pedal' ? S.p.pedalOn && !!S.pedal : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : true);
+const ltKnob = (k) => ({ k, r: knobAngle(S.p[k], LT_RANGES[k][0], LT_RANGES[k][1]) });
+const fmtDbShort = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' dB';
 function blockHtml(b) {
-  const on = isOn(b) ? ' is-on' : '';
-  if (b.kind === 'amp') {
-    return `<button type="button" class="fx${on}" data-fx="amp" aria-label="Amplificador"><div class="ampbox"><div class="ampbox-top"><span>Amp · NAM</span><span class="led"></span></div>
-      <div class="ampbox-grill"><b>${esc(S.amp ? (S.amp.meta?.gear || S.amp.name) : 'Sin modelo')}</b><small>${S.amp ? esc(S.amp.meta?.gear ? S.amp.name : 'Modelo NAM') : 'Carga un .nam'}</small></div></div></button>`;
-  }
-  if (b.kind === 'cab') return `<button type="button" class="fx${on}" data-fx="cab" aria-label="Gabinete"><div class="cabbox"><span class="cone"></span><b class="cabname" title="${esc(S.cab?.name || '')}">${esc(S.cab ? S.cab.name : 'Sin IR')}</b></div></button>`;
-  const sub = b.id === 'pedal' ? (S.pedal ? S.pedal.meta?.gear || S.pedal.name : 'Vacío') : b.id === 'input' ? 'Puerta' : 'Tono';
-  return `<button type="button" class="fx${on}" data-fx="${b.id}" style="--c:${b.color}" aria-label="${esc(b.name)}">
-    <div class="stomp"><span class="led"></span><span class="stomp-sub">${esc(sub.slice(0, 16))}</span><span class="label">${esc(b.name)}</span>${b.id === 'eq' ? '' : `<span class="switch" data-toggle="${b.id}" role="button" aria-label="Encender o apagar ${esc(b.name)}"></span>`}</div></button>`;
+  const on = isOn(b);
+  if (b.kind === 'amp') return ampHtml({ on, brand: 'NAM', knobs: [ltKnob('ampLevel')], title: S.amp ? (S.amp.meta?.gear || S.amp.name) : 'Sin modelo', sub: S.amp ? (S.amp.meta?.gear ? S.amp.name : '') : 'Carga un .nam' });
+  if (b.kind === 'cab') return cabHtml({ on, name: S.cab ? S.cab.name : 'Sin IR', empty: !S.cab });
+  if (b.id === 'input') return stompHtml({ id: 'input', name: 'Entrada', on, sub: S.p.gateOn ? `Puerta ${S.p.gate} dB` : 'Puerta apagada', knobs: [ltKnob('input'), ltKnob('gate')] });
+  if (b.id === 'pedal') return stompHtml({ id: 'pedal', name: 'Pedal', on, sub: S.pedal ? S.pedal.meta?.gear || S.pedal.name : 'Vacío', knobs: [ltKnob('pedalLevel')] });
+  return stompHtml({ id: b.id, name: 'EQ', on, toggle: false, sub: `Volumen ${fmtDbShort(S.p.volume)}`, knobs: ['bass', 'mid', 'treble', 'presence', 'volume'].map(ltKnob) });
 }
 function paintChain() {
   const c = $('#lt-chain'); if (!c) return;
   const blocks = [BLOCKS[0], ...S.order.map((id) => BLOCKS.find((b) => b.id === id))];
-  c.innerHTML = `${meterHtml('in', 'IN')}${blocks.map(blockHtml).join('')}${meterHtml('out', 'OUT')}`;
+  c.innerHTML = `${meterHtml('in', 'In')}${blocks.map(blockHtml).join('')}${meterHtml('out', 'Out')}`;
   c.querySelectorAll('.fx').forEach((b) => {
     b.classList.toggle('sel', b.dataset.fx === S.sel);
     if (MOVABLE.includes(b.dataset.fx)) { b.draggable = true; b.title = 'Arrastra para cambiar el orden de la cadena'; }
@@ -350,20 +355,17 @@ function paintChain() {
 }
 function drawCables() {
   const board = $('#lt-board'), svg = $('#lt-cables'); if (!board || !svg || board.offsetParent === null) return;
-  const br = board.getBoundingClientRect(), nodes = [...$('#lt-chain').children];
-  svg.style.width = svg.style.height = '0'; fitChain(board, $('#lt-chain')); const W = board.scrollWidth, H = board.scrollHeight;
+    svg.style.width = svg.style.height = '0'; fitChain(board, $('#lt-chain')); const W = board.scrollWidth, H = board.scrollHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
-  let d = '';
-  for (let i = 0; i < nodes.length - 1; i++) {
-    const a = nodes[i].getBoundingClientRect(), b = nodes[i + 1].getBoundingClientRect();
-    const ay = a.top + a.height / 2 - br.top + board.scrollTop, by = b.top + b.height / 2 - br.top + board.scrollTop;
-    const ax = a.right - br.left + board.scrollLeft, bx = b.left - br.left + board.scrollLeft, mx = (ax + bx) / 2;
-    d += `M${ax} ${ay} C${mx} ${ay} ${mx} ${by} ${bx} ${by} `;
-  }
-  svg.innerHTML = `<path d="${d}"/>`;
+  svg.innerHTML = cablesSvg(board, $('#lt-chain'));
 }
 
-function setP(k, v) { S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v }); }
+function setP(k, v) {
+  S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v });
+  if (LT_RANGES[k]) document.querySelectorAll(`#lt-chain .mini[data-k="${k}"]`).forEach((m) => m.style.setProperty('--r', ltKnob(k).r));
+  // Subtítulos que dependen de un valor (puerta, volumen) al día sin repintar la cadena.
+  if (k === 'gate' || k === 'volume') { const el = document.querySelector(`#lt-chain [data-fx="${k === 'gate' ? 'input' : 'eq'}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = k === 'gate' ? (S.p.gateOn ? `Puerta ${v} dB` : 'Puerta apagada') : `Volumen ${fmtDbShort(v)}`; }
+}
 function setOrder(o) {
   if (!validOrder(o) || o.join() === S.order.join()) return;
   S.order = [...o]; saveScenes();
@@ -459,6 +461,7 @@ function cabGraph() {
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
+  d.style.setProperty('--kc', CAT[b.id]?.color || '#f0b24a');
   let ctl = '';
   if (b.id === 'pedal' || b.id === 'amp') ctl = namPanel(b.id);
   else if (b.id === 'cab') {
@@ -469,7 +472,7 @@ function renderDetail() {
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
          <a class="linkbtn" href="https://www.tone3000.com/search?gear=ir" target="_blank" rel="noopener">Buscar IR en TONE3000 ↗</a></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
-  d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${esc(b.name)}</h2><p>${esc(b.desc)}</p>
+  d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(CAT[b.id]?.icon || 'gate')}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
       ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}</div>
     <div class="detail-ctl">${ctl}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
@@ -509,11 +512,11 @@ function paintScenes() {
   const tabs = S.sc.list.slice(from, from + SCENE_N).map((x, j) => {
     const i = from + j, on = i === S.sc.active;
     return `<button type="button" role="tab" class="preset scene${on ? ' on' : ''}" data-scene="${i}" aria-selected="${on}" title="Doble clic para cambiar el nombre · en la pedalera: footswitch ${FS_LETTERS[j]}${on && nb > 1 ? ' (pisarlo otra vez pasa al banco siguiente)' : ''}">
-    <i class="fs-key${fs ? ' live' : ''}" aria-label="Footswitch ${FS_LETTERS[j]}">${FS_LETTERS[j]}</i><span>${esc(x.name)}</span></button>`;
+    <b>${j + 1}</b><span>${esc(x.name)}</span><i class="fs-key${fs ? ' live' : ''}" aria-label="Footswitch ${FS_LETTERS[j]}">${FS_LETTERS[j]}</i></button>`;
   }).join('');
   t.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>‹</button><span><small>Banco</small><b>${b + 1}</b><small>de ${nb}</small></span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>›</button></div>${tabs}`;
   const a = $('#lt-scene-actions');
-  const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${sceneLabel(i)} · ${esc(x.name)}</button>`)).join('');
+  const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${sceneLabel(i)}${isDefaultName(x.name) ? '' : ` (${esc(x.name)})`}</button>`)).join('');
   a.innerHTML = `<span class="lt-fs-state">${fs ? `<i class="dot on"></i>Footswitches activos${nb > 1 ? ' · repisa para cambiar de banco' : ''}` : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Bancos y copias…</button>
     <div class="menu" hidden><button type="button" data-bankop="add">Añadir banco</button>${nb > 1 ? `<button type="button" data-bankop="del">Quitar el banco ${b + 1}</button>` : ''}<hr>${others}</div></div>`;
@@ -526,7 +529,8 @@ function showScene(why) {
   const i = S.sc.active;
   const k = FS_LETTERS[i % SCENE_N], nb = banks();
   const top = why === 'footswitch' || why === 'bank' ? `Footswitch ${k}${nb > 1 ? ` · Banco ${bankOf(i) + 1}` : ''}` : nb > 1 ? `Banco ${bankOf(i) + 1}` : 'Escena';
-  el.innerHTML = `<small>${top}</small><b>${nb > 1 ? sceneLabel(i) : k} · ${esc(cur().name)}</b>`;
+  const j = (i % SCENE_N) + 1, nm = cur().name;
+  el.innerHTML = `<small>${top}</small><b>Escena ${j}${isDefaultName(nm) ? '' : ` · ${esc(nm)}`}</b>`;
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(sceneT); sceneT = setTimeout(() => el.classList.remove('show'), 1400);
 }
@@ -591,6 +595,7 @@ export function initLaptop({ toast: t }) {
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   window.addEventListener('drop', (e) => { if (onWindowDrop(e)) e.stopImmediatePropagation(); }, true);
   window.addEventListener('resize', () => requestAnimationFrame(drawCables));
+  window.addEventListener('cuberig:view', () => { if (S.mode === 'laptop') paintChain(); });
   new ResizeObserver(() => requestAnimationFrame(drawCables)).observe($('#lt-board'));
   if (!E) { S.engineOk = false; }
   else send({ cmd: 'devices' });   // arranca el motor (y con «ready» se le pasan ajustes y modelos)

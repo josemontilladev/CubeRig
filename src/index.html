@@ -5,14 +5,19 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CubeRig</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="brand-a">Cube</span><span class="brand-b">Rig</span><em>beta</em></div>
+    <div class="brand"><img class="brand-mark" src="logo-mark.svg" alt="" width="34" height="34"><span class="brand-a">Cube</span><span class="brand-b">Rig</span><em>beta</em></div>
     <div class="modes" role="tablist" aria-label="Dónde se hace el sonido">
       <button type="button" class="mode" data-mode="pedal" role="tab" title="El sonido lo hace la Cube Baby; CubeRig edita sus presets">Pedalera</button>
       <button type="button" class="mode" data-mode="laptop" role="tab" title="El sonido lo hace el portátil con modelos NAM e IR; la Cube Baby hace de tarjeta de sonido">Portátil · NAM</button>
+    </div>
+    <div class="modes views" id="views" role="radiogroup" aria-label="Vista del tablero">
+      <button type="button" class="mode view" data-view="modern" role="radio" title="Vista moderna: bloques con iconos" aria-label="Vista moderna"></button>
+      <button type="button" class="mode view" data-view="real" role="radio" title="Vista de pedales: como un pedalboard de verdad" aria-label="Vista de pedales"></button>
     </div>
     <button type="button" class="status" id="status" title="Ver las señales que manda la pedalera (footswitches, perillas)">
       <span class="dot" id="status-dot"></span>

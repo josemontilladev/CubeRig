@@ -84,8 +84,9 @@ app.on('before-quit', () => { if (engine) { try { engine.stdin.write('{"cmd":"qu
 function createWindow() {
   const win = new BrowserWindow({
     width: 1320, height: 840, minWidth: 960, minHeight: 620,
-    backgroundColor: '#0c1f20',
+    backgroundColor: '#0b0b0c',
     title: 'CubeRig',
+    icon: path.join(__dirname, 'assets', 'icon.ico'),
     autoHideMenuBar: true,
     // Sin frenar temporizadores en segundo plano: los footswitches se vigilan aunque la ventana esté tapada o minimizada.
     webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.cjs') },
@@ -96,6 +97,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 
+if (process.platform === 'win32') app.setAppUserModelId('com.cuberig.app');   // icono propio en la barra de tareas
 app.whenReady().then(() => {
   protocol.handle('cuberig', (req) => {
     const u = new URL(req.url);

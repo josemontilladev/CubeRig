@@ -95,7 +95,7 @@
     const SC = L.scenes;
     const scenes = SC ? `<div class="hint"><b>Escena</b><span>${SC.footswitches ? 'También con los footswitches A · B · C' : 'Pisa A, B o C con la pedalera conectada'} ${SC.names.length > 3 ? '· repisa = banco siguiente' : ''}</span></div>
       ${SC.names.length > 3 ? `<div class="bank"><button type="button" data-bank="-1" aria-label="Banco anterior">‹</button><span>Banco <b>${Math.floor(SC.active / 3) + 1}</b> de ${SC.names.length / 3}</span><button type="button" data-bank="1" aria-label="Banco siguiente">›</button></div>` : ''}
-      <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${'ABC'[j]}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
+      <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${j + 1}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
     return `${power}${scenes}
       <div class="hint"><b>Cadena</b><span>Arrastra ⠿ para cambiar el orden</span></div>
       <div class="chain" data-chain="laptop"><div class="end">Guitarra</div>${one('input', false)}${L.order.map((id) => one(id, true)).join('')}<div class="end">Salida</div></div>`;

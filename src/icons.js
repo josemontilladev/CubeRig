@@ -1,0 +1,33 @@
+// ─────────────────────────────────────────────────────────────────────────
+// Iconos de CubeRig: dibujo propio, de línea, monocromos (heredan el color del texto).
+// Rejilla de 24 × 24, trazo 1,75, puntas redondas. Todo icono de la app sale de aquí.
+// ─────────────────────────────────────────────────────────────────────────
+const P = {
+  // Bloques de la cadena
+  gate: '<path d="M3 12h3.2l1.6-4.5 2.6 9 2.6-9 2.6 9 1.6-4.5H21"/><path d="M3 5.5v13M21 5.5v13" opacity=".55"/>',
+  drive: '<path d="M2.5 15.5c1.4 0 1.6-7 3.5-7h3c1.9 0 2.1 7 4 7h3c1.9 0 2.1-7 4-7h1.5"/><path d="M2.5 8.5h19M2.5 15.5h19" opacity=".35" stroke-dasharray="1.5 2.5"/>',
+  amp: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><circle cx="6.5" cy="7.8" r=".9" fill="currentColor" stroke="none"/><circle cx="9.7" cy="7.8" r=".9" fill="currentColor" stroke="none"/><circle cx="12.9" cy="7.8" r=".9" fill="currentColor" stroke="none"/><path d="M17 7.8h2"/><path d="M6 13.2h12M6 15.6h12" opacity=".6"/>',
+  cab: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><circle cx="12" cy="13" r="5"/><circle cx="12" cy="13" r="1.6"/><path d="M8 5.8h8" opacity=".6"/>',
+  eq: '<path d="M5 4v16M12 4v16M19 4v16" opacity=".5"/><rect x="3" y="12.5" width="4" height="3" rx="1"/><rect x="10" y="7" width="4" height="3" rx="1"/><rect x="17" y="10" width="4" height="3" rx="1"/>',
+  mod: '<path d="M2.5 12c2.2-6.5 4.6-6.5 6.8 0s4.6 6.5 6.8 0 3.4-4.8 5.4-4.8"/><path d="M2.5 12c2.2 4 4.6 4 6.8 0" opacity=".45"/>',
+  delay: '<path d="M4 5v14"/><path d="M9 7.5v9" opacity=".8"/><path d="M14 9.5v5" opacity=".6"/><path d="M19 11v2" opacity=".4"/>',
+  reverb: '<circle cx="12" cy="12" r="1.6"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6"/><path d="M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4" opacity=".5"/>',
+  // Controles
+  power: '<path d="M12 3.5v7.5"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/>',
+  chevL: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  chevR: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
+  bank: '<rect x="3.5" y="4" width="17" height="5" rx="1.5"/><rect x="3.5" y="10.5" width="17" height="5" rx="1.5" opacity=".7"/><rect x="3.5" y="17" width="17" height="3.5" rx="1.5" opacity=".45"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+  foot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" opacity=".35"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  stomp: '<rect x="5.5" y="2.5" width="13" height="19" rx="2.5"/><circle cx="9.5" cy="7" r="1.6"/><circle cx="14.5" cy="7" r="1.6"/><circle cx="12" cy="16.5" r="2.4"/><path d="M3 8.5h2.5M18.5 8.5H21" opacity=".6"/>',
+  in: '<path d="M3 12h11"/><path d="M10 8l4 4-4 4"/><path d="M17.5 4.5v15"/>',
+  out: '<path d="M6.5 4.5v15"/><path d="M10 12h11"/><path d="M17 8l4 4-4 4"/>',
+};
+/** SVG de un icono. `cls` se añade a la clase «ic». */
+export function icon(name, cls = '') {
+  return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
+}
+export const ICONS = Object.keys(P);

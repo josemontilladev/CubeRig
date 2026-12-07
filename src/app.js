@@ -8,6 +8,8 @@
 import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
 import * as dev from './device.js';
 import { fitChain } from './fit.js';
+import { stompHtml, ampHtml, cabHtml, cablesSvg, CAT, VIEW, setView } from './gear.js';
+import { icon } from './icons.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
@@ -68,20 +70,16 @@ $('#presets').addEventListener('dblclick', (e) => {
 const isOn = (fx) => !fx.sw || P()[fx.sw] === 1;
 const rot = (key) => { const p = PARAMS[key], t = (P()[key] - p.min) / (p.max - p.min || 1); return (-135 + t * 270).toFixed(0) + 'deg'; };
 
+// Subtítulo de cada bloque: lo esencial de sus ajustes.
+const fxSub = (fx) => (fx.id === 'mod' ? modLabel(P().mod) : fx.id === 'delay' ? `Tiempo ${P().time} · Rep. ${P().fb}` : fx.id === 'reverb' ? `Nivel ${P().reverb}` : '');
 function fxHtml(fx) {
-  if (fx.kind === 'amp') {
-    return `<button type="button" class="fx is-on" data-fx="amp" aria-label="Amplificador"><div class="ampbox"><div class="ampbox-top"><span>Amp</span><span class="led"></span></div>
-      <div class="ampbox-grill"><b data-ref="amp-name">${esc(AMP_MODELS[P().type])}</b><small>Ganancia ${P().gain} · Tono ${P().tone}</small></div></div></button>`;
-  }
-  if (fx.kind === 'cab') {
-    return `<button type="button" class="fx is-on" data-fx="cab" aria-label="Gabinete"><div class="cabbox"><span class="cone"></span><b data-ref="cab-name">${esc(cabLabel())}</b></div></button>`;
-  }
-  return `<button type="button" class="fx${isOn(fx) ? ' is-on' : ''}" data-fx="${fx.id}" style="--c:${fx.color}" aria-label="${esc(fx.name)}">
-    <div class="stomp"><span class="led"></span><div class="minis">${fx.params.map((k) => `<span class="mini" data-k="${k}" style="--r:${rot(k)}"></span>`).join('')}</div>
-    <span class="label">${esc(fx.name)}</span><span class="switch" data-toggle="${fx.id}" role="button" aria-label="Encender o apagar ${esc(fx.name)}"></span></div></button>`;
+  const knobs = fx.params.map((k) => ({ k, r: rot(k) }));
+  if (fx.kind === 'amp') return ampHtml({ on: isOn(fx), title: AMP_MODELS[P().type], sub: `Ganancia ${P().gain} · Tono ${P().tone}`, refs: true, knobs, brand: 'Cube Amp' });
+  if (fx.kind === 'cab') return cabHtml({ on: isOn(fx), name: cabLabel(), refs: true, empty: P().ir === 0 });
+  return stompHtml({ id: fx.id, name: fx.name, on: isOn(fx), sub: fxSub(fx), knobs });
 }
 function renderChain() {
-  $('#chain').innerHTML = `<span class="jack" data-jack="in"><i></i>IN</span>${EFFECTS.map(fxHtml).join('')}<span class="jack" data-jack="out"><i></i>OUT</span>`;
+  $('#chain').innerHTML = `<span class="endcap" data-jack="in"><span class="cap-anchor">${icon('in')}<b>In</b></span></span>${EFFECTS.map(fxHtml).join('')}<span class="endcap" data-jack="out"><span class="cap-anchor">${icon('out')}<b>Out</b></span></span>`;
   paintSel();
   requestAnimationFrame(drawCables);
 }
@@ -91,10 +89,11 @@ function paintChain() {
   for (const fx of EFFECTS) {
     const el = c.querySelector(`[data-fx="${fx.id}"]`); if (!el) continue;
     el.classList.toggle('is-on', isOn(fx));
+    const sb = el.querySelector('.blk-sub b, .plate small'); if (sb && fx.kind === 'stomp') sb.textContent = fxSub(fx);
     el.querySelectorAll('.mini').forEach((m) => m.style.setProperty('--r', rot(m.dataset.k)));
   }
   const an = c.querySelector('[data-ref="amp-name"]'); if (an) { an.textContent = AMP_MODELS[P().type]; an.nextElementSibling.textContent = `Ganancia ${P().gain} · Tono ${P().tone}`; }
-  const cn = c.querySelector('[data-ref="cab-name"]'); if (cn) cn.textContent = cabLabel();
+  const cn = c.querySelector('[data-ref="cab-name"]'); if (cn) { cn.textContent = cabLabel(); cn.parentElement.classList.toggle('empty', P().ir === 0); }
 }
 function paintSel() { $('#chain').querySelectorAll('.fx').forEach((b) => b.classList.toggle('sel', b.dataset.fx === S.sel)); }
 function drawCables() {
@@ -103,16 +102,7 @@ function drawCables() {
   const nodes = [...$('#chain').children];
   svg.style.width = svg.style.height = '0'; fitChain(board, $('#chain')); const W = board.scrollWidth, H = board.scrollHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.width = W + 'px'; svg.style.height = H + 'px';
-  let d = '';
-  for (let i = 0; i < nodes.length - 1; i++) {
-    const a = nodes[i].getBoundingClientRect(), b = nodes[i + 1].getBoundingClientRect();
-    const ay = (nodes[i].dataset.jack ? a.top + 11 : a.top + a.height / 2) - br.top + board.scrollTop;
-    const by = (nodes[i + 1].dataset.jack ? b.top + 11 : b.top + b.height / 2) - br.top + board.scrollTop;
-    const ax = a.right - br.left + board.scrollLeft, bx = b.left - br.left + board.scrollLeft;
-    const mx = (ax + bx) / 2;
-    d += `M${ax} ${ay} C${mx} ${ay} ${mx} ${by} ${bx} ${by} `;
-  }
-  svg.innerHTML = `<path d="${d}"/>`;
+  svg.innerHTML = cablesSvg(board, $('#chain'));
 }
 window.addEventListener('resize', () => requestAnimationFrame(drawCables));
 // El tablero cambia de alto al elegir otro efecto (el panel de abajo crece o encoge): cables al día.
@@ -199,9 +189,9 @@ window.addEventListener('drop', (e) => { if (document.body.classList.contains('m
 // ── Panel del efecto ──────────────────────────────────────────────────────
 function renderDetail() {
   const fx = EFFECTS.find((f) => f.id === S.sel);
-  const d = $('#detail');
+  const d = $('#detail'); d.style.setProperty('--kc', CAT[fx.id]?.color || '#f0b24a');
   const models = fx.model ? (fx.model === 'type' ? AMP_MODELS : CABS) : null;
-  d.innerHTML = `<div class="detail-info"><small>Efecto</small><h2>${esc(fx.name)}</h2><p>${esc(fx.desc)}</p>
+  d.innerHTML = `<div class="detail-info"><small>Efecto</small><h2>${icon(CAT[fx.id]?.icon || 'gate')}${esc(fx.name)}</h2><p>${esc(fx.desc)}</p>
       ${fx.sw ? `<button type="button" class="onoff${isOn(fx) ? ' on' : ''}" data-onoff="${fx.id}">${isOn(fx) ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
     <div class="detail-ctl"><div class="knobs" data-ref="knobs"></div>
       ${models ? `<div class="models"><span>${fx.model === 'type' ? 'Modelo' : 'Gabinete'}</span>${models.map((m, i) => `<button type="button" class="chip${P()[fx.model] === i ? ' on' : ''}" data-model="${i}">${esc(m)}</button>`).join('')}</div>` : ''}
@@ -345,6 +335,11 @@ const pedalAdapter = {
   },
 };
 initRemote({ pedalAdapter, toast });
+// Vista del tablero (moderna o de pedales), común a los dos modos.
+document.querySelectorAll('[data-view]').forEach((b) => { b.innerHTML = icon(b.dataset.view === 'real' ? 'stomp' : 'grid'); b.addEventListener('click', () => setView(b.dataset.view)); });
+const paintViews = () => document.querySelectorAll('[data-view]').forEach((b) => { const on = b.dataset.view === (document.body.classList.contains('view-real') ? 'real' : 'modern'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+window.addEventListener('cuberig:view', () => { paintViews(); renderChain(); });
+document.body.classList.toggle('view-real', VIEW === 'real'); paintViews();
 document.querySelectorAll('[data-mode="pedal"]').forEach((b) => b.addEventListener('click', () => { if (dev.state.connected && !S.cabIrs.length) readCabs(); }));
 initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).

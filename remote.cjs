@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const qrcode = require('qrcode-generator');
 
 const MOBILE = path.join(__dirname, 'mobile');
-const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/mobile.js': ['mobile.js', 'text/javascript; charset=utf-8'], '/mobile.css': ['mobile.css', 'text/css; charset=utf-8'] };
+const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/mobile.js': ['mobile.js', 'text/javascript; charset=utf-8'], '/mobile.css': ['mobile.css', 'text/css; charset=utf-8'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
 
 // Direcciones IPv4 de la red local (wifi o cable), las privadas primero.

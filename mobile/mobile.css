@@ -1,6 +1,6 @@
 /* CubeRig en el móvil: misma paleta que la app, pensada para el pulgar. */
 :root {
-  --bg: #0b1c1d; --card: #10292a; --card2: #0f2223; --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
+  --bg: #0b0b0c; --card: #121213; --card2: #151516; --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
   --text: #eef3f2; --dim: rgba(238, 243, 242, .62); --dim2: rgba(238, 243, 242, .42);
   --accent: #f0b24a; --teal: #5fd3c7; --ok: #3ddc84; --danger: #ff6b62;
   --display: 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
@@ -13,7 +13,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -14px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   background: rgba(11, 28, 29, .94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.brand { font: 700 24px/1 var(--display); letter-spacing: -.01em; }
+.brand { display: flex; align-items: center; font: 700 23px/1 var(--display); letter-spacing: -.015em; }
+.brand-mark { width: 30px; height: 30px; margin-right: 8px; border-radius: 8px; }
 .brand b { color: var(--teal); }
 .conn { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
 .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
@@ -34,7 +35,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .power { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); }
 .btn { height: 46px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--line2); background: rgba(255, 255, 255, .05); font-weight: 600; }
 .btn:disabled { opacity: .45; }
-.btn-primary { background: var(--teal); border-color: var(--teal); color: #082322; }
+.btn-primary { background: var(--teal); border-color: var(--teal); color: #0c0c0c; }
 .btn-stop { background: rgba(255, 107, 98, .14); border-color: rgba(255, 107, 98, .5); color: #ffb3ae; }
 .btn-save { background: rgba(240, 178, 74, .16); border-color: rgba(240, 178, 74, .55); color: #f6cf8d; }
 .meters { display: grid; gap: 6px; }

@@ -364,7 +364,7 @@ async function readCabs() {
   const raw = [];
   try {
     for (let n = 0; n < 8; n++) {
-      const bytes = await dev.readIrSlot(n, (f) => { S.cabLoading = (n + f) / 8; if (S.sel === 'cab') paintCabProgress(); });
+      const bytes = await dev.readIrSlot(n, (f) => { S.cabLoading = (n + f) / 8; paintIrStat(); if (S.sel === 'cab') paintCabProgress(); });
       raw.push(bytes); S.cabRaw[n] = Uint8Array.from(bytes); S.cabIrs[n] = parseIrRecord(bytes);
       if (S.sel === 'cab' && !S.ir && P().ir === n + 1) renderDetail();
     }
@@ -373,10 +373,15 @@ async function readCabs() {
       toast('Copia de seguridad de las 8 IR de la pedalera guardada en este equipo');
     }
   } catch (err) { toast('No se pudieron leer las IR de la pedalera: ' + err.message, true); }
-  S.cabLoading = null; cabsBusy = false;
+  S.cabLoading = null; cabsBusy = false; paintIrStat();
   if (S.sel === 'cab') renderDetail();
 }
-function paintCabProgress() { const nt = document.querySelector('.irsave .note'); if (nt && S.cabLoading != null && /Leyendo/.test(nt.textContent)) nt.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; const ph = document.querySelector('.irph'); if (ph && S.cabLoading != null && /Leyendo/.test(ph.textContent)) ph.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; }
+function paintIrStat() {
+  const el = $('#pd-irstat'); if (!el) return;
+  const n = S.cabIrs.filter((r) => r && !r.empty).length;
+  el.innerHTML = S.cabLoading != null ? `<i class="dot"></i>Leyendo las IR… ${Math.round(S.cabLoading * 100)} %` : n ? `<i class="dot on"></i>${n} IR en la pedalera` : '';
+}
+function paintCabProgress() { paintIrStat(); const nt = document.querySelector('.irsave .note'); if (nt && S.cabLoading != null && /Leyendo/.test(nt.textContent)) nt.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; const ph = document.querySelector('.irph'); if (ph && S.cabLoading != null && /Leyendo/.test(ph.textContent)) ph.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; }
 $('#btn-connect').addEventListener('click', connectAndRead);
 $('#btn-save').addEventListener('click', async () => {
   if (!dev.state.connected) return;

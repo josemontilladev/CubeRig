@@ -58,7 +58,7 @@ function paint() {
     <div class="pm-list">${M.events.length ? M.events.map((e) => `<div class="pm-ev"><span>${e.at}</span><div><b>${e.what}</b>${e.detail ? `<code>${e.detail}</code>` : ''}</div></div>`).join('')
       : '<p class="pm-empty">Todavía no ha llegado nada.</p>'}</div>
     <div class="rp-actions"><button type="button" class="btn btn-ghost" data-pm="clear"${M.events.length ? '' : ' disabled'}>Borrar lista</button></div>
-    <p class="rp-note">Las perillas de la pedalera todavía no se detectan.</p>`;
+    <p class="rp-note">Las perillas de la pedalera todavía no se detectan. CubeRig no está afiliado a M-VAVE/Cuvave: úsalo bajo tu responsabilidad.</p>`;
 }
 
 function open(v) {

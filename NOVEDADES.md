@@ -1,3 +1,4 @@
+- El indicador de arriba muestra siempre LIVE y PRESET juntos: se ilumina el modo en el que está la pedalera, y si CubeRig aún no lo sabe los dos quedan apagados (con borde punteado) hasta que pisas un footswitch.
 - Indicador LIVE / PRESET arriba: dice en todo momento qué hacen los footswitches (escenas y bancos, encender y apagar efectos, o cambiar de preset). Al pulsarlo sale una chuleta con los cuatro casos y el tuyo resaltado. Si estás en modo portátil con la pedalera en PRESET, se pone naranja y te recuerda pisar B+C.
 - Al cambiar la pedalera entre LIVE y PRESET (B+C) sale un aviso también en modo pedalera.
 - Afinador (modo portátil): botón «Afinador» en la barra de abajo o pisa A tres veces seguidas. Nota grande, aguja de ±50 cents y verde cuando está afinada; la salida queda en silencio mientras afinas.

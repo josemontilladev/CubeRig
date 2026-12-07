@@ -1053,8 +1053,8 @@ function onFootswitch(e) {
 function fsModeInfo() {
   const known = dev.fsWatch.modeKnown, pm = dev.fsWatch.presetMode, laptop = S.mode === 'laptop';
   if (!known) return { cls: 'unknown', tag: 'LIVE o PRESET', txt: 'Pisa un footswitch para ver el modo de la pedalera' };
-  if (laptop) return pm ? { cls: 'preset warn', tag: 'PRESET', txt: 'Los pies no cambian de escena: pisa B+C para pasar a LIVE' } : { cls: 'live', tag: 'LIVE', txt: 'Pies: escenas y bancos' };
-  return pm ? { cls: 'preset', tag: 'PRESET', txt: 'Pies: cambian de preset (A, B, C)' } : { cls: 'live', tag: 'LIVE', txt: 'Pies: encienden y apagan efectos' };
+  if (laptop) return pm ? { cls: 'is-preset warn', tag: 'PRESET', txt: 'Los pies no cambian de escena: pisa B+C para pasar a LIVE' } : { cls: 'is-live', tag: 'LIVE', txt: 'Pies: escenas y bancos' };
+  return pm ? { cls: 'is-preset', tag: 'PRESET', txt: 'Pies: cambian de preset (A, B, C)' } : { cls: 'is-live', tag: 'LIVE', txt: 'Pies: encienden y apagan efectos' };
 }
 export function paintFsMode() {
   const b = $('#fs-mode'), h = $('#fs-help'); if (!b) return;
@@ -1062,8 +1062,10 @@ export function paintFsMode() {
   if (b.hidden) { if (h) h.hidden = true; return; }
   const m = fsModeInfo();
   b.className = 'fs-mode ' + m.cls;
-  b.title = 'Qué hacen los footswitches ahora · pulsa para ver todos los comandos';
-  b.innerHTML = `<span class="fs-tag">${m.tag}</span><span class="fs-txt">${m.txt}</span>${icon('chevD')}`;
+  const on = (k) => (m.cls.split(' ')[0] === k ? ' on' : '');
+  b.title = m.txt + ' · pulsa para ver todos los comandos';
+  b.setAttribute('aria-label', 'Modo de la pedalera: ' + (m.cls === 'unknown' ? 'sin detectar' : m.tag) + '. ' + m.txt);
+  b.innerHTML = `<span class="fs-seg"><span class="fs-opt fs-l${on('is-live')}">LIVE</span><span class="fs-opt fs-p${on('is-preset')}">PRESET</span></span><span class="fs-txt">${m.txt}</span>${icon('chevD')}`;
   if (h && !h.hidden) paintFsHelp();
 }
 function paintFsHelp() {

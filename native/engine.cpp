@@ -16,7 +16,7 @@
 //   {"cmd":"ir_clear"}
 //   {"cmd":"use","pedal":"<key>|null","pedal2":…,"pedal3":…,"amp":"<key>|null","cab":"<key>|null"}   cambia al instante
 //   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
-//   {"cmd":"set", "<clave>": valor, …}      (ver Params)
+//   {"cmd":"set", "<clave>": valor, …}      (ver Params; ambiente: delayOn/Ms/Fb/Mix/Tone/Mod, reverbOn/Decay/Mix/Pre/Tone)
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
 //   {"cmd":"tuner","on":true|false}   afinador: silencia la salida y manda {"ev":"tuner","hz","clarity","db"} 20 veces/s
 //   {"cmd":"quit"}
@@ -126,6 +126,87 @@ struct Fir {
   }
 };
 
+// ── Ambiente: delay de cinta y reverb (al final de la cadena) ─────────────────
+// Los dos van después del fundido de escena: al cambiar de escena o apagarlos, la cola sigue sonando
+// (solo deja de entrar señal nueva). Todo en mono, como el resto de la cadena.
+struct OnePole {   // paso bajo de un polo
+  float a = 0, z = 0;
+  void setHz(float hz) { a = 1 - std::exp(-2 * (float)PI * hz / (float)SR); }
+  inline float run(float x) { z += a * (x - z); return z; }
+};
+struct TapeDelay {
+  static constexpr int N = 1 << 17;   // 2,7 s a 48 kHz
+  std::vector<float> buf = std::vector<float>(N, 0.0f);
+  int w = 0;
+  float tSm = 0.38f * (float)SR;      // tiempo suavizado (muestras): al cambiarlo se desliza, como una cinta
+  float lfo = 0, send = 0;
+  OnePole lp; float hpZ = 0;
+  inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod) {
+    const float target = std::clamp(timeS, 0.02f, 2.5f) * (float)SR;
+    tSm += (target - tSm) * 0.00012f;   // ~170 ms
+    send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
+    lfo += 2 * (float)PI * 0.55f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
+    float d = tSm + mod * 0.0018f * (float)SR * std::sin(lfo);
+    float rp = (float)w - d; while (rp < 0) rp += N;
+    int i0 = (int)rp; float fr = rp - i0;
+    float y = buf[i0 & (N - 1)] * (1 - fr) + buf[(i0 + 1) & (N - 1)] * fr;
+    // Repeticiones: más oscuras cada vuelta (paso bajo), sin graves que embarren y saturación suave.
+    lp.setHz(toneHz);
+    float f = lp.run(y);
+    hpZ += 0.016f * (f - hpZ); f -= hpZ;
+    float in = x * send + std::tanh(f * fb * 1.05f) / 1.05f;
+    buf[w] = std::isfinite(in) ? in : 0.0f; w = (w + 1) & (N - 1);
+    return y;
+  }
+};
+// Reverb: red de 8 líneas realimentadas (FDN) con mezcla de Hadamard, difusores de entrada y
+// amortiguación de agudos en cada vuelta. Larga y suave, pensada para ambientes.
+struct Allpass {
+  std::vector<float> b; int i = 0; float g;
+  Allpass(int n, float g_) : b(n, 0.0f), g(g_) {}
+  inline float run(float x) { float v = b[i]; float u = x + g * v; b[i] = u; i = (i + 1) % (int)b.size(); return v - g * u; }
+};
+struct HallReverb {
+  static constexpr int L = 8;
+  const int len[L] = {1433, 1601, 1867, 2053, 2251, 2399, 2617, 2797};
+  std::vector<float> line[L]; int pos[L] = {0};
+  OnePole damp[L];
+  float gain[L] = {0};
+  std::vector<float> pre = std::vector<float>(8192, 0.0f); int pw = 0;
+  Allpass ap[4] = {Allpass(142, 0.7f), Allpass(107, 0.7f), Allpass(379, 0.65f), Allpass(277, 0.65f)};
+  float lastDecay = -1, lastTone = -1, send = 0, lfo = 0;
+  HallReverb() { for (int k = 0; k < L; k++) line[k].assign(len[k] + 64, 0.0f); }
+  inline float run(float x, bool on, float decayS, float preMs, float toneHz) {
+    if (decayS != lastDecay) { lastDecay = decayS; const float T = std::clamp(decayS, 0.2f, 20.0f); for (int k = 0; k < L; k++) gain[k] = std::pow(10.0f, -3.0f * len[k] / (T * (float)SR)); }
+    if (toneHz != lastTone) { lastTone = toneHz; for (int k = 0; k < L; k++) damp[k].setHz(toneHz); }
+    send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
+    pre[pw] = x * send; const int pd = (int)(std::clamp(preMs, 0.0f, 150.0f) * 0.001f * (float)SR);
+    float in = pre[(pw - pd + 8192) & 8191]; pw = (pw + 1) & 8191;
+    for (auto& a : ap) in = a.run(in);
+    // Lectura (dos líneas con un leve vaivén para que la cola no suene metálica).
+    lfo += 2 * (float)PI * 0.3f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
+    float o[L];
+    for (int k = 0; k < L; k++) {
+      const int n = (int)line[k].size();
+      if (k < 2) {
+        float rp = pos[k] - len[k] - (k ? -1 : 1) * 12.0f * std::sin(lfo) - 13.0f; while (rp < 0) rp += n;
+        int i0 = (int)rp; float fr = rp - i0; o[k] = line[k][i0 % n] * (1 - fr) + line[k][(i0 + 1) % n] * fr;
+      } else o[k] = line[k][(pos[k] - len[k] + n) % n];
+    }
+    // Hadamard 8×8 (rápida) normalizada.
+    float h[L]; for (int k = 0; k < L; k++) h[k] = o[k];
+    for (int st = 1; st < L; st <<= 1) for (int i = 0; i < L; i += st * 2) for (int j = i; j < i + st; j++) { float a = h[j], b = h[j + st]; h[j] = a + b; h[j + st] = a - b; }
+    const float nrm = 0.35355339f;
+    float out = 0;
+    for (int k = 0; k < L; k++) {
+      float v = damp[k].run(h[k] * nrm * gain[k]) + in * 0.5f;
+      line[k][pos[k]] = std::isfinite(v) ? v : 0.0f; pos[k] = (pos[k] + 1) % (int)line[k].size();
+      out += (k & 1 ? -o[k] : o[k]);
+    }
+    return out * 1.0f;
+  }
+};
+
 // Modelo NAM listo para el hilo de audio.
 struct NamSlot {
   std::unique_ptr<nam::DSP> dsp;
@@ -145,6 +226,10 @@ struct Params {
   // en los bits bajos; 0xF marca el final.
   std::atomic<uint32_t> order{0xFFFF3210u};
   std::atomic<bool> eqDirty{true};
+  // Ambiente: tiempos en ms y s, repeticiones y mezclas en %, tonos en kHz.
+  std::atomic<bool> delayOn{false}, reverbOn{false};
+  std::atomic<float> delayMs{380}, delayFb{30}, delayMix{25}, delayTone{4.5f}, delayMod{20};
+  std::atomic<float> reverbDecay{2.5f}, reverbMix{25}, reverbPre{20}, reverbTone{6};
 };
 
 // Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
@@ -184,6 +269,7 @@ struct Engine {
   int fadeState = 0;   // 0 nada, 1 bajando, 2 subiendo
   float fadeG = 1;
   std::vector<double> bufA, bufB;
+  TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0;
   std::vector<float> mono;
 
   // Medidores.
@@ -357,11 +443,25 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   // 3) fundido de cambio de escena, volumen y limitador
   if (E.fadeState == 0 && E.pend.load(std::memory_order_acquire)) E.fadeState = 1;
   const float fOut = 1.0f / (0.004f * (float)SR), fIn = 1.0f / (0.008f * (float)SR);
+  const bool dOn = E.p.delayOn.load(), rOn = E.p.reverbOn.load();
+  const float dTime = E.p.delayMs.load() * 0.001f, dFb = std::clamp(E.p.delayFb.load(), 0.0f, 95.0f) * 0.01f, dTone = E.p.delayTone.load() * 1000.0f, dMod = E.p.delayMod.load() * 0.01f;
+  const float dMixT = std::clamp(E.p.delayMix.load(), 0.0f, 100.0f) * 0.01f, rMixT = std::clamp(E.p.reverbMix.load(), 0.0f, 100.0f) * 0.01f;
+  const float rDecay = E.p.reverbDecay.load(), rPre = E.p.reverbPre.load(), rTone = E.p.reverbTone.load() * 1000.0f;
+  // Apagados se siguen procesando unos segundos para que la cola se apague sola; luego no gastan.
+  static int dIdle = 0, rIdle = 0;
+  dIdle = dOn ? 0 : dIdle + n; rIdle = rOn ? 0 : rIdle + n;
+  const bool dActive = dOn || dIdle < (int)(SR * (dTime * 40 + 1)), rActive = rOn || rIdle < (int)(SR * (rDecay * 1.5f + 1));
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];
     if (E.fadeState == 1) E.fadeG = std::max(0.0f, E.fadeG - fOut);
     else if (E.fadeState == 2) { E.fadeG = std::min(1.0f, E.fadeG + fIn); if (E.fadeG >= 1.0f) E.fadeState = 0; }
     x *= E.fadeG * E.fadeG;
+    // Ambiente (después del fundido: las colas cruzan los cambios de escena).
+    {
+      E.sDMix += (dMixT - E.sDMix) * sm; E.sRMix += (rMixT - E.sRMix) * sm;
+      if (dActive) x += E.dly.run(x, dOn, dTime, dFb, dTone, dMod) * E.sDMix;
+      if (rActive) x += E.rev.run(x, rOn, rDecay, rPre, rTone) * E.sRMix;
+    }
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
     // Limitador: baja rápido si pasa de −1 dBFS, sube despacio. Y un recorte suave por si acaso.
@@ -712,6 +812,9 @@ static void setParams(const json& c) {
   b("pedalOn", E.p.pedOn[0]); b("pedal2On", E.p.pedOn[1]); b("pedal3On", E.p.pedOn[2]);
   f("pedalLevel", E.p.pedLevel[0]); f("pedal2Level", E.p.pedLevel[1]); f("pedal3Level", E.p.pedLevel[2]);
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
+  b("delayOn", E.p.delayOn); b("reverbOn", E.p.reverbOn);
+  f("delayMs", E.p.delayMs); f("delayFb", E.p.delayFb); f("delayMix", E.p.delayMix); f("delayTone", E.p.delayTone); f("delayMod", E.p.delayMod);
+  f("reverbDecay", E.p.reverbDecay); f("reverbMix", E.p.reverbMix); f("reverbPre", E.p.reverbPre); f("reverbTone", E.p.reverbTone);
   uint32_t o;
   if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }
   rebuildEq();

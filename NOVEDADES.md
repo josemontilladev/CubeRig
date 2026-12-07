@@ -1,2 +1,3 @@
-- El botón de actualización de la cabecera tiene la misma altura que los demás y ya no empuja el indicador LIVE/PRESET encima del botón del móvil. En pantallas estrechas muestra solo el porcentaje.
-- Modo Pedalera: el panel de abajo tiene la misma altura con todos los efectos; el del gabinete va en dos columnas y su gráfica se adapta al hueco.
+- Modo Portátil: nuevos bloques de Delay y Reverb al final de la cadena. El delay tiene tap tempo con negra, corchea y corchea con puntillo. Las colas siguen sonando al cambiar de escena.
+- Banco Worship: A clean con ambiente, B lead con mucho delay y reverb, C overdrive. Se crea solo la primera vez con los modelos y la IR de tu biblioteca, y se puede volver a añadir desde el menú de bancos.
+- Modo Pedalera: botón «Presets Worship» con los mismos tres sonidos para la Cube Baby. Se cargan en el editor y quedan en la pedalera al pulsar «Guardar en la pedalera».

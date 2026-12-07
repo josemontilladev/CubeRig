@@ -39,7 +39,11 @@ const BLOCKS = [
   { id: 'amp', name: 'Amp', kind: 'amp', desc: 'El amplificador: un modelo NAM (archivo .nam). Usa capturas de solo cabezal («amp» o «preamp») para poner tu propio gabinete después.' },
   { id: 'cab', name: 'Cab', kind: 'cab', desc: 'El gabinete: una IR en WAV a resolución completa (hasta 170 ms), sin el límite de la pedalera. Apágalo si el modelo NAM ya incluye gabinete («full rig»).' },
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
+  { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay de cinta al final de la cadena. Las repeticiones se oscurecen poco a poco y siguen sonando al cambiar de escena o al apagarlo. «Tap» marca el tempo con la subdivisión elegida.' },
+  { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb amplia para ambientes, después del delay. La cola sigue sonando al cambiar de escena o al apagarla.' },
 ];
+// Ambiente: siempre al final de la cadena (no se reordena).
+const AMBIENT = ['delay', 'reverb'];
 
 // Bloques que se pueden reordenar (la entrada va siempre primero).
 // Hasta 3 pedales NAM («pedal», «pedal2», «pedal3»); el ampli, el gabinete y el EQ están siempre.
@@ -52,8 +56,10 @@ const catOf = (id) => CAT[isPedal(id) ? 'pedal' : id];
 // Rangos de cada ajuste (para la ventana y para lo que llega del móvil).
 export const LT_RANGES = {
   input: [-24, 24], gate: [-96, -20], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
+  delayMs: [60, 1200], delayFb: [0, 90], delayMix: [0, 100], delayTone: [1.5, 10], delayMod: [0, 100],
+  reverbDecay: [0.5, 12], reverbMix: [0, 100], reverbPre: [0, 100], reverbTone: [1.5, 12],
 };
-const LT_BOOLS = ['gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn'];
+const LT_BOOLS = ['gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn', 'delayOn', 'reverbOn'];
 
 // ── Escenas ──────────────────────────────────────────────────────────────
 // 3 escenas; cada una es un sonido completo (modelos, IR, ajustes y orden). Los footswitches
@@ -62,7 +68,9 @@ const LT_BOOLS = ['gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn']
 export const SCENE_N = 3;      // escenas por banco (una por footswitch)
 const MAX_BANKS = 20;
 const FS_LETTERS = ['A', 'B', 'C'];
-const DEF_P = { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0 };
+const DEF_P = { input: 0, gate: -62, gateOn: true, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0,
+  delayOn: false, delayMs: 380, delayFb: 30, delayMix: 25, delayTone: 4.5, delayMod: 20, delaySub: 0.75,
+  reverbOn: false, reverbDecay: 2.5, reverbMix: 25, reverbPre: 20, reverbTone: 6 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function loadScenes() {
   const sc = ld('cuberig.lt.scenes', null);
@@ -191,6 +199,42 @@ function addBank() {
   setScene(n + (S.sc.active % SCENE_N), 'bank');
   toast(`Banco ${banks()} creado (copia del banco ${b + 1})`);
 }
+// Banco Worship: clean con ambiente, lead con mucho delay y reverb, y overdrive, con lo que haya en la biblioteca.
+const WORSHIP = [
+  { name: 'Clean ambiente', amp: ['deluxe-a2', 'deluxe', 'clean', 'twin', 'ac30'], pedal: null,
+    p: { gate: -70, bass: -1, mid: 0, treble: 2, presence: 1, volume: -7, delayOn: true, delayMs: 450, delayFb: 28, delayMix: 20, delayTone: 4, delayMod: 25, delaySub: 0.75, reverbOn: true, reverbDecay: 3.5, reverbMix: 30, reverbPre: 25, reverbTone: 6 } },
+  { name: 'Lead ambiente', amp: ['deluxe-a2', 'deluxe', 'clean'], pedal: ['od808', 'od-808', 'ts808', 'tube screamer', 'ts9', 'klon', 'overdrive'],
+    p: { gate: -66, bass: -2, mid: 2, treble: 1, presence: 1, volume: -5, pedalLevel: 0, delayOn: true, delayMs: 450, delayFb: 42, delayMix: 35, delayTone: 4.5, delayMod: 30, delaySub: 0.75, reverbOn: true, reverbDecay: 6, reverbMix: 40, reverbPre: 40, reverbTone: 5.5 } },
+  { name: 'Overdrive', amp: ['jcm2000', 'jcm', 'crunch', 'plexi', '800'], pedal: ['od808', 'od-808', 'ts808', 'tube screamer', 'ts9', 'klon'],
+    p: { gate: -60, bass: -1, mid: 1, treble: 0, presence: 1, volume: -8, pedalLevel: -3, delayOn: true, delayMs: 450, delayFb: 20, delayMix: 14, delayTone: 3.5, delayMod: 15, delaySub: 0.75, reverbOn: true, reverbDecay: 2.2, reverbMix: 20, reverbPre: 15, reverbTone: 5 } },
+];
+const CAB_PICK = ['dauntless', '2x12', '1x12', 'v30', 'greenback', 'blue'];
+async function addWorshipBank(auto = false) {
+  if (!E?.libList) return false;
+  const lib = await E.libList();
+  const find = (kind, words) => { if (!words) return null; for (const w of words) { const x = lib.find((it) => it.kind === kind && it.name.toLowerCase().includes(w)); if (x) return x; } return null; };
+  const nam = async (it) => { if (!it) return null; const text = await E.libGet('nam', it.key); const meta = text && namMeta(text); return meta ? { name: it.name, meta, key: it.key } : null; };
+  const irIt = find('ir', CAB_PICK) || lib.find((it) => it.kind === 'ir');
+  let cab = null;
+  if (irIt) { const b64 = await E.libGet('ir', irIt.key); if (b64) { const smp = base64ToFloats(b64); irSamples.set(irIt.key, smp); cab = { name: irIt.name, ms: smp.length / 48, key: irIt.key }; } }
+  const scenes = [];
+  for (const w of WORSHIP) {
+    const amp = await nam(find('nam', w.amp) || find('nam', WORSHIP[0].amp));
+    if (!amp) { if (!auto) toast('Para el banco Worship hace falta al menos un ampli NAM en la biblioteca', true); return false; }
+    const pedal = await nam(find('nam', w.pedal));
+    scenes.push({ name: w.name, p: { ...DEF_P, ...w.p, pedalOn: !!pedal, cabOn: !!cab }, order: [...MOVABLE], amp, pedal, pedal2: null, pedal3: null, cab });
+  }
+  // Si solo hay un banco y está vacío (sin modelos), el Worship ocupa su lugar; si no, va en un banco nuevo.
+  const empty = banks() === 1 && S.sc.list.every((x) => !NAM_SLOTS.some((k) => x[k]?.key) && !x.cab?.key);
+  if (!empty && banks() >= MAX_BANKS) { toast(`Como mucho ${MAX_BANKS} bancos`, true); return false; }
+  const at = empty ? 0 : S.sc.list.length;
+  S.sc.list.splice(at, empty ? SCENE_N : 0, ...scenes);
+  S.sc.active = -1;
+  setScene(at, 'bank');
+  pushAll(); prune(); noteLibrary();
+  toast(`Banco ${bankOf(at) + 1}: Worship · A clean con ambiente · B lead · C overdrive`);
+  return true;
+}
 async function removeBank() {
   if (banks() < 2) return;
   const b = bankOf(S.sc.active);
@@ -212,7 +256,11 @@ function copyScene(from, to) {
 }
 
 E?.on((ev) => {
-  if (ev.ev === 'ready') { send({ cmd: 'devices' }); pushAll(); }
+  if (ev.ev === 'ready') {
+    send({ cmd: 'devices' }); pushAll();
+    // Una sola vez: crea el banco Worship con lo que haya en la biblioteca.
+    if (!ld('cuberig.worship.lt', false)) addWorshipBank(true).then((ok) => { if (ok) sv('cuberig.worship.lt', true); });
+  }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
   else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); paintTunerValue(); }
@@ -439,7 +487,9 @@ function paintMeters() {
   const g = document.querySelector('[data-fx="input"]'); if (g) g.classList.toggle('gate-closed', S.running && S.p.gateOn && !S.meter.gate);
 }
 
-const isOn = (b) => (isPedal(b.id) ? S.p[b.id + 'On'] && !!S[b.id] : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : true);
+const isOn = (b) => (isPedal(b.id) ? S.p[b.id + 'On'] && !!S[b.id] : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : AMBIENT.includes(b.id) ? !!S.p[b.id + 'On'] : true);
+const fmtMs = (v) => Math.round(v) + ' ms', fmtS = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' s', fmtPct = (v) => Math.round(v) + ' %', fmtKhz = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' kHz';
+const ambSub = (id) => (id === 'delay' ? `${fmtMs(S.p.delayMs)} · ${fmtPct(S.p.delayMix)}` : `${fmtS(S.p.reverbDecay)} · ${fmtPct(S.p.reverbMix)}`);
 const ltKnob = (k) => ({ k, r: knobAngle(S.p[k], LT_RANGES[k][0], LT_RANGES[k][1]) });
 const fmtDbShort = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' dB';
 function blockHtml(b) {
@@ -452,11 +502,12 @@ function blockHtml(b) {
     if (!m) return stompHtml({ id: b.id, name: b.name, on, sub: 'Vacío', knobs: [ltKnob(b.id + 'Level')] });
     return stompHtml({ id: b.id, name: b.name, title: m.meta?.gear || shortName(m), on, sub: '', knobs: [ltKnob(b.id + 'Level')], look: pedalLook(m) });
   }
+  if (AMBIENT.includes(b.id)) return stompHtml({ id: b.id, name: b.name, on, sub: ambSub(b.id), knobs: (b.id === 'delay' ? ['delayMs', 'delayFb', 'delayMix'] : ['reverbDecay', 'reverbMix']).map(ltKnob) });
   return stompHtml({ id: b.id, name: 'EQ', on, toggle: false, sub: `Volumen ${fmtDbShort(S.p.volume)}`, knobs: ['bass', 'mid', 'treble', 'presence', 'volume'].map(ltKnob) });
 }
 function paintChain() {
   const c = $('#lt-chain'); if (!c) return;
-  const blocks = [BLOCKS[0], ...S.order.map((id) => BLOCKS.find((b) => b.id === id))];
+  const blocks = [BLOCKS[0], ...S.order.map((id) => BLOCKS.find((b) => b.id === id)), ...AMBIENT.map((id) => BLOCKS.find((b) => b.id === id))];
   c.innerHTML = `${meterHtml('in', 'In')}${blocks.map(blockHtml).join('')}${meterHtml('out', 'Out')}`;
   c.querySelectorAll('.fx').forEach((b) => {
     b.classList.toggle('sel', b.dataset.fx === S.sel);
@@ -476,6 +527,7 @@ function setP(k, v) {
   S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v });
   if (LT_RANGES[k]) document.querySelectorAll(`#lt-chain .mini[data-k="${k}"]`).forEach((m) => m.style.setProperty('--r', ltKnob(k).r));
   // Subtítulos que dependen de un valor (puerta, volumen) al día sin repintar la cadena.
+  if (/^(delay|reverb)/.test(k)) { const id = k.startsWith('delay') ? 'delay' : 'reverb', el = document.querySelector(`#lt-chain [data-fx="${id}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = ambSub(id); }
   if (k === 'gate' || k === 'volume') { const el = document.querySelector(`#lt-chain [data-fx="${k === 'gate' ? 'input' : 'eq'}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = k === 'gate' ? (S.p.gateOn ? `Puerta ${v} dB` : 'Puerta apagada') : `Volumen ${fmtDbShort(v)}`; }
 }
 function setOrder(o) {
@@ -805,7 +857,7 @@ export const laptopRemote = {
 let paintQueued = false;
 function schedulePaint() { if (paintQueued) return; paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintChain(); renderDetail(); }); }
 function toggle(id) {
-  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', amp: 'ampOn', cab: 'cabOn' }[id]; if (!key) return;
+  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', amp: 'ampOn', cab: 'cabOn', delay: 'delayOn', reverb: 'reverbOn' }[id]; if (!key) return;
   setP(key, !S.p[key]); paintChain(); if (S.sel === id) renderDetail(); paintLib();
 }
 
@@ -856,6 +908,27 @@ function cabGraph() {
 // Gabinete antes del ampli (con los dos encendidos y cargados): casi siempre es un descuido y suena apagado.
 const cabFirst = () => S.cab && S.amp && S.p.cabOn && S.p.ampOn && S.order.indexOf('cab') < S.order.indexOf('amp');
 const cabWarn = () => (cabFirst() ? '<p class="lt-warn">El Cab va antes que el Amp: normalmente va después. <button type="button" class="link" data-fixorder>Ponerlo después</button></p>' : '');
+// Tap tempo del delay: el tiempo es la negra marcada por la subdivisión (corchea con puntillo = ¾ de negra).
+const SUBS = [[1, 'Negra'], [0.75, 'Corchea con puntillo'], [0.5, 'Corchea']];
+const TAP = { at: [] };
+const bpmOf = () => Math.round(60000 / (S.p.delayMs / (S.p.delaySub || 1)));
+function tapHtml() {
+  return `<div class="tap-row"><button type="button" class="btn btn-ghost tap" data-tap title="Pulsa al ritmo de la canción (negras)">Tap</button><span class="tap-bpm"><b>${bpmOf()}</b> BPM</span>
+    <div class="seg" role="group" aria-label="Subdivisión">${SUBS.map(([v, l]) => `<button type="button" class="chip${(S.p.delaySub || 1) === v ? ' on' : ''}" data-sub="${v}">${l}</button>`).join('')}</div></div>`;
+}
+function tapTempo() {
+  const now = performance.now();
+  TAP.at = TAP.at.filter((t) => now - t < 2500); TAP.at.push(now);
+  if (TAP.at.length < 2) return;
+  const gaps = TAP.at.slice(1).map((t, i) => t - TAP.at[i]).slice(-4);
+  const q = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  setP('delayMs', Math.max(60, Math.min(1200, Math.round(q * (S.p.delaySub || 1)))));
+  renderDetail();
+}
+function setSub(v) {
+  const q = S.p.delayMs / (S.p.delaySub || 1);
+  S.p.delaySub = v; setP('delayMs', Math.max(60, Math.min(1200, Math.round(q * v)))); renderDetail();
+}
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
@@ -871,7 +944,8 @@ function renderDetail() {
          ${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(catOf(b.id)?.icon || 'gate')}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
-      ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}</div>
+      ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}
+      ${AMBIENT.includes(b.id) ? `<button type="button" class="onoff${S.p[b.id + 'On'] ? ' on' : ''}" data-onoff="${b.id}">${S.p[b.id + 'On'] ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
     <div class="detail-ctl">${ctl}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
   const add = (k, label, spec) => { const kb = knob({ label, spec, onInput: (v) => setP(k, v) }); kb.set(S.p[k]); kEl.append(kb.el); };
@@ -879,12 +953,26 @@ function renderDetail() {
   if (b.id === 'input') {
     add('input', 'Entrada', { min: -24, max: 24, step: 0.5, def: 0, center: 0, fmt: fmtDb });
     add('gate', 'Umbral puerta', { min: -96, max: -20, step: 1, def: -62, fmt: (v) => v + ' dB' });
+  } else if (b.id === 'delay') {
+    add('delayMs', 'Tiempo', { min: 60, max: 1200, step: 1, def: 380, fmt: fmtMs });
+    add('delayFb', 'Repeticiones', { min: 0, max: 90, step: 1, def: 30, fmt: fmtPct });
+    add('delayMix', 'Mezcla', { min: 0, max: 100, step: 1, def: 25, fmt: fmtPct });
+    add('delayTone', 'Tono', { min: 1.5, max: 10, step: 0.1, def: 4.5, fmt: fmtKhz });
+    add('delayMod', 'Modulación', { min: 0, max: 100, step: 1, def: 20, fmt: fmtPct });
+    kEl.insertAdjacentHTML('afterend', tapHtml());
+  } else if (b.id === 'reverb') {
+    add('reverbDecay', 'Duración', { min: 0.5, max: 12, step: 0.1, def: 2.5, fmt: fmtS });
+    add('reverbMix', 'Mezcla', { min: 0, max: 100, step: 1, def: 25, fmt: fmtPct });
+    add('reverbPre', 'Pre-delay', { min: 0, max: 100, step: 1, def: 20, fmt: fmtMs });
+    add('reverbTone', 'Tono', { min: 1.5, max: 12, step: 0.1, def: 6, fmt: fmtKhz });
   } else if (b.id === 'eq') {
     for (const [k, l] of [['bass', 'Graves'], ['mid', 'Medios'], ['treble', 'Agudos'], ['presence', 'Presencia']]) add(k, l, { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
   }
   d.querySelector('[data-fixorder]')?.addEventListener('click', () => { const o = S.order.filter((x) => x !== 'cab'); o.splice(o.indexOf('amp') + 1, 0, 'cab'); setOrder(o); renderDetail(); });
   d.querySelectorAll('[data-onoff]').forEach((x) => x.addEventListener('click', () => toggle(x.dataset.onoff)));
+  d.querySelector('[data-tap]')?.addEventListener('pointerdown', tapTempo);
+  d.querySelectorAll('[data-sub]').forEach((x) => x.addEventListener('click', () => setSub(+x.dataset.sub)));
   d.querySelectorAll('[data-lib]').forEach((x) => x.addEventListener('click', () => openLib(true, x.dataset.lib)));
   d.querySelectorAll('[data-store]').forEach((x) => x.addEventListener('click', () => openStore(x.dataset.store)));
   d.querySelectorAll('[data-look]').forEach((x) => x.addEventListener('click', () => {
@@ -937,7 +1025,7 @@ function paintScenes() {
   // Qué hacen los pies ahora: lo dice el indicador de arriba (paintFsMode), en los dos modos.
   a.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
-    <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
+    <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button><button type="button" data-bankop="worship">${icon('star')}<span>Añadir banco Worship</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
 }
 let lastBank = null;
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
@@ -977,7 +1065,7 @@ function initScenes() {
     const nav = e.target.closest('[data-bank]'); if (nav) { goBank(+nav.dataset.bank); return; }
     if (e.target.closest('[data-act="copy"]')) { m.hidden = !m.hidden; return; }
     const c = e.target.closest('[data-copy]'); if (c) { m.hidden = true; copyScene(S.sc.active, +c.dataset.copy); }
-    const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else removeBank(); }
+    const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else if (o.dataset.bankop === 'worship') addWorshipBank(); else removeBank(); }
   });
   // Cualquier menú abierto se cierra al tocar fuera de él o con Escape.
   const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });

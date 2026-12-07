@@ -939,3 +939,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .status { min-width: 0; }
 @media (max-width: 1240px) { .btn-update .lbl { display: none; } .btn-update { padding: 0 12px; } }
 .status > .dot, .status-chev { flex: none; }
+/* Delay: Tap tempo y subdivisión, debajo de las perillas. */
+.tap-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.tap-row .tap { height: 34px; min-width: 64px; font-weight: 600; }
+.tap-row .tap:active { background: rgba(37, 208, 195, .18); border-color: rgba(37, 208, 195, .6); }
+.tap-bpm { color: var(--dim); font-size: 12.5px; min-width: 64px; }
+.tap-bpm b { color: var(--text); font: 600 15px var(--display); font-variant-numeric: tabular-nums; }

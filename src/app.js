@@ -5,7 +5,7 @@
 // grabado en su memoria. Sin pedal funciona en modo demo.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
+import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, WORSHIP, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
 import * as dev from './device.js';
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, CAT, VIEW, setView } from './gear.js';
@@ -352,7 +352,9 @@ async function connectAndRead() {
     S.presets = raw.map(decodePreset);
     presetsRead = true;
     renderAll();
-    toast('Pedalera conectada: presets leídos');
+    // La primera vez que se conecta con esta versión se cargan los presets Worship (sin guardar).
+    if (!ld('cuberig.worship.pd', false)) { sv('cuberig.worship.pd', true); loadWorship(); } else
+      toast('Pedalera conectada: presets leídos');
     // En modo portátil no se leen las IR de la pedalera (≈50 s de tráfico que retrasaría los footswitches); se leen al pasar a modo pedalera.
     if (!document.body.classList.contains('mode-laptop')) readCabs();
   } catch (err) { toast(err.message, true); }
@@ -414,6 +416,15 @@ $('#btn-factory').addEventListener('click', () => {
   S.presets.forEach((p, i) => { for (const k of Object.keys(PARAMS)) dev.setLive(i, k, p[k]); });
   renderAll(); toast('Presets de fábrica cargados (pulsa «Guardar en la pedalera» para dejarlos)');
 });
+// Presets Worship: al editor y sonando en la pedalera, sin guardar hasta pulsar «Guardar en la pedalera».
+function loadWorship() {
+  S.presets = WORSHIP.presets.map(decodePreset);
+  S.presets.forEach((p, i) => { for (const k of Object.keys(PARAMS)) dev.setLive(i, k, p[k]); });
+  S.names = [...WORSHIP.names]; sv('cuberig.names', S.names);
+  renderAll(); toast('Presets Worship cargados: pulsa «Guardar en la pedalera» para dejarlos');
+}
+$('#btn-worship').addEventListener('click', loadWorship);
+$('#btn-worship').innerHTML = `${icon('star')}Presets Worship`;
 $('#btn-ir').addEventListener('click', () => $('#ir-file').click());
 $('#btn-ir').innerHTML = `${icon('folder')}Importar IR`;
 $('#btn-factory').innerHTML = `${icon('undo')}Presets de fábrica`;

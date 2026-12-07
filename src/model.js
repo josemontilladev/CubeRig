@@ -62,6 +62,17 @@ export const FACTORY = [
   [0x01, 0x07, 0x07, 0x05, 0x34, 0x6F, 0x14, 0x0C, 0x05, 0x02, 0x01, 0x01, 0x01, 0, 0, 0],
 ];
 
+// Presets para alabanza: limpio con ambiente, lead con mucho delay y reverb, y overdrive.
+// [modelo, ganancia, tono, reverb, repeticiones, volumen, tiempo, mezcla, mod, gabinete, AMB, FX, DRIVE]
+export const WORSHIP = {
+  names: ['Clean ambiente', 'Lead ambiente', 'Overdrive'],
+  presets: [
+    [1, 2, 9, 10, 0x30, 0x4C, 0x16, 0x26, 6, 1, 1, 1, 1, 0, 0, 0],   // Clean brillante, chorus suave, delay y reverb amplios
+    [5, 4, 10, 13, 0x48, 0x56, 0x16, 0x3C, 8, 2, 1, 1, 1, 0, 0, 0],  // Lead: más ganancia y volumen, delay largo y reverb casi al máximo
+    [3, 5, 8, 6, 0x20, 0x4E, 0x16, 0x18, 8, 3, 1, 1, 1, 0, 0, 0],    // Crunch británico: delay discreto y reverb corta
+  ],
+};
+
 const clampTo = (p, v) => Math.max(p.min, Math.min(p.max, Math.round(Number(v) || 0)));
 
 /** 16 bytes → { type, gain, … }. */

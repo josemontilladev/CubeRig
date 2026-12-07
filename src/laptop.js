@@ -100,6 +100,9 @@ const cur = () => S.sc.list[S.sc.active];
 // Bancos: grupos de 3 escenas (A, B, C). La escena i es la letra i % 3 del banco i / 3.
 const banks = () => S.sc.list.length / SCENE_N;
 const bankOf = (i) => Math.floor(i / SCENE_N);
+// Cada banco tiene su color (pestaña del banco, escena activa y aviso): se nota de un vistazo en cuál estás.
+const BANK_C = ['#5fd3c7', '#f0b24a', '#a98bff', '#ff8f7a', '#6cb8ff', '#a3e36b'];
+const bankColor = (b) => BANK_C[b % BANK_C.length];
 const sceneLabel = (i) => `Banco ${bankOf(i) + 1} · Escena ${(i % SCENE_N) + 1}`;
 // Nombre propio de la escena (si se lo pusiste); las de fábrica se llaman «Escena 1/2/3».
 const isDefaultName = (n) => /^Escena \d+$/.test(n);
@@ -913,6 +916,17 @@ function paintScenes() {
     return `<button type="button" role="tab" class="preset scene${on ? ' on' : ''}" data-scene="${i}" aria-selected="${on}" title="Doble clic para cambiar el nombre · en la pedalera: footswitch ${FS_LETTERS[j]}${on && nb > 1 ? ' (pisarlo otra vez pasa al banco siguiente)' : ''}"><b>${FS_LETTERS[j]}</b><span>${esc(x.name)}</span></button>`;
   }).join('');
   t.innerHTML = tabs;
+  // Pestaña del banco, a la izquierda de las escenas: su número en grande, su color y un punto por banco.
+  const bt = $('#lt-bank'), col = bankColor(b);
+  $('#laptop')?.style.setProperty('--bk', col);
+  if (bt) {
+    const dots = nb > 1 && nb <= 8 ? `<span class="bk-dots">${Array.from({ length: nb }, (_, k) => `<i class="${k === b ? 'on' : ''}" style="--c:${bankColor(k)}"></i>`).join('')}</span>` : nb > 8 ? `<small>de ${nb}</small>` : '';
+    bt.innerHTML = `<small>Banco</small><b>${b + 1}</b>${dots}`;
+    bt.disabled = nb < 2;
+    bt.title = nb > 1 ? 'Pasar al banco siguiente · en la pedalera: vuelve a pisar el footswitch de la escena activa' : 'Solo hay un banco: añade otro desde el menú de bancos (a la derecha)';
+    bt.setAttribute('aria-label', `Banco ${b + 1} de ${nb}`);
+    if (lastBank !== b) { if (lastBank != null) { bt.classList.remove('pulse'); void bt.offsetWidth; bt.classList.add('pulse'); } lastBank = b; }
+  }
   const a = $('#lt-scene-actions');
   const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">${icon('copy')}<span>${sceneLabel(i)}</span>${isDefaultName(x.name) ? '' : `<small>${esc(x.name)}</small>`}</button>`)).join('');
   const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Doble pisada en B: modo pedalera.` : '';
@@ -922,6 +936,7 @@ function paintScenes() {
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
     <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
 }
+let lastBank = null;
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
 let sceneT = 0;
 function showScene(why) {
@@ -930,12 +945,17 @@ function showScene(why) {
   const i = S.sc.active;
   const k = FS_LETTERS[i % SCENE_N], nb = banks();
   const top = why === 'footswitch' || why === 'bank' ? `Footswitch ${k}${nb > 1 ? ` · Banco ${bankOf(i) + 1}` : ''}` : nb > 1 ? `Banco ${bankOf(i) + 1}` : 'Escena';
-  const j = (i % SCENE_N) + 1, nm = cur().name;
-  el.innerHTML = `<small>${top}</small><b>Escena ${j}${isDefaultName(nm) ? '' : ` · ${esc(nm)}`}</b>`;
+  const j = (i % SCENE_N) + 1, nm = cur().name, extra = isDefaultName(nm) ? '' : ` · ${esc(nm)}`;
+  el.style.setProperty('--bk', bankColor(bankOf(i)));
+  // Al cambiar de banco lo grande es el banco; si no, la escena.
+  const isBank = why === 'bank' && nb > 1;
+  el.classList.toggle('bank', isBank);
+  el.innerHTML = isBank ? `<small>Footswitch ${k} · Escena ${j}${extra}</small><b>Banco ${bankOf(i) + 1}</b>` : `<small>${top}</small><b>Escena ${j}${extra}</b>`;
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(sceneT); sceneT = setTimeout(() => el.classList.remove('show'), 1400);
 }
 function initScenes() {
+  $('#lt-bank')?.addEventListener('click', () => { if (banks() > 1) goBank(1); });
   $('#lt-scenes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-scene]'); if (!b || b.querySelector('input')) return;
     setScene(+b.dataset.scene, 'click');

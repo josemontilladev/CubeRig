@@ -1,7 +1,2 @@
-- Biblioteca nueva: un buscador abajo con miniaturas de pedales, amplis y gabinetes, categorías, filtros (favoritos, en esta escena, tipo de sonido, tamaño de gabinete), búsqueda y orden. Toca una miniatura o arrástrala a la cadena.
-- Favoritos: marca con la estrella los modelos e IR que más uses.
-- Lo que descargas de TONE3000 con el navegador entra solo en la biblioteca y se ordena en Documentos › CubeRig › Sonidos (Modelos NAM, IR, Paquetes).
-- Suelta un ZIP de TONE3000 o varios .nam / .wav a la vez en la ventana para guardarlos.
-- Pedalera más estable: se reconecta sola si se desconecta y avisa si se cuelga.
-- Escenas: si la pedalera está en modo PRESET, CubeRig lo detecta, deshace el salto y te avisa para pasar a LIVE (B+C).
-- Aviso con arreglo de un clic cuando el gabinete va antes que el ampli.
+- Modo portátil: el banco se ve de un vistazo. Pestaña grande con su número y un punto por banco, un color propio para cada banco y un aviso grande al cambiar («Banco 2»).
+- Toca la pestaña del banco para pasar al siguiente.

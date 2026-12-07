@@ -333,8 +333,28 @@ button.status:hover, button.status[aria-expanded="true"] { background: rgba(255,
 .scene-flash { position: fixed; left: 50%; top: 42%; z-index: 30; transform: translate(-50%, -50%) scale(.96); padding: 18px 34px; border-radius: 18px; background: rgba(24, 24, 25, .95); border: 1px solid rgba(95, 211, 199, .5);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .55); text-align: center; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
 .scene-flash.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.scene-flash small { display: block; color: #5fd3c7; font: 600 13px var(--body); }
+.scene-flash small { display: block; color: var(--bk, #5fd3c7); font: 600 13px var(--body); }
 .scene-flash b { display: block; margin-top: 2px; font: 600 34px/1.15 var(--display); white-space: nowrap; }
+.scene-flash { border-color: color-mix(in srgb, var(--bk, #5fd3c7) 55%, transparent); }
+.scene-flash.bank { padding: 22px 46px; box-shadow: 0 20px 60px rgba(0, 0, 0, .55), 0 0 40px color-mix(in srgb, var(--bk) 22%, transparent); }
+.scene-flash.bank small { color: var(--dim); }
+.scene-flash.bank b { margin-top: 4px; font-size: 46px; color: var(--bk); }
+/* Banco (modo portátil): pestaña con su número y su color, pegada a las escenas */
+.bank-tab { flex: none; display: flex; align-items: center; gap: 9px; height: 46px; margin-right: -10px; min-width: 140px; padding: 0 18px 0 20px; border: 0; border-radius: 12px 12px 0 0; position: relative;
+  background: color-mix(in srgb, var(--bk, #5fd3c7) 13%, #151516); color: var(--text); cursor: pointer; transition: background .2s; }
+.bank-tab:disabled { cursor: default; }
+.bank-tab:hover:not(:disabled) { background: color-mix(in srgb, var(--bk, #5fd3c7) 20%, #151516); }
+.bank-tab::after { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--bk, #5fd3c7); }
+.bank-tab small { color: var(--dim); font: 500 14px var(--body); }
+.bank-tab b { color: var(--bk, #5fd3c7); font: 600 28px/1 var(--display); font-variant-numeric: tabular-nums; }
+.bk-dots { display: flex; gap: 5px; margin-left: 2px; }
+.bk-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .16); }
+.bk-dots i.on { background: var(--c); box-shadow: 0 0 7px var(--c); }
+.bank-tab.pulse b { animation: bank-pop .45s ease-out; }
+@keyframes bank-pop { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+#laptop .preset.on b { color: var(--bk, #5fd3c7); }
+#laptop .preset.on::after { background: var(--bk, #5fd3c7); }
+#laptop .bank-nav b { color: var(--bk, #5fd3c7); }
 @media (max-width: 1180px) { .lt-fs-state:not(.warn) { display: none; } }
 
 /* Selector de banco, a la izquierda de las escenas */

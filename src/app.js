@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { confirmDialog, initSelects } from './ui.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
-import { initLaptop } from './laptop.js';
+import { initLaptop, importDropped } from './laptop.js';
 import { initRemote } from './remote.js';
 import { initPedalMonitor } from './pedalmon.js';
 import { parseWav, prepareIr, livePayload, romRecord, response, parseIrRecord, toWav, base64ToFloats } from './ir.js';
@@ -274,7 +274,7 @@ async function sendIr() {
 $('#ir-file').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadIrFile(f); });
 // Arrastrar un WAV a la ventana también lo carga.
 window.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) e.preventDefault(); });
-window.addEventListener('drop', (e) => { if (document.body.classList.contains('mode-laptop')) return; const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); if (/\.wav$/i.test(f.name)) loadIrFile(f); else toast('Arrastra un archivo .wav', true); });
+window.addEventListener('drop', (e) => { if (document.body.classList.contains('mode-laptop')) return; const fl = [...(e.dataTransfer?.files || [])], f = fl[0]; if (!f) return; e.preventDefault(); if (fl.length === 1 && /\.wav$/i.test(f.name)) loadIrFile(f); else importDropped(fl); });
 
 // ── Panel del efecto ──────────────────────────────────────────────────────
 function renderDetail() {

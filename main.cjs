@@ -104,8 +104,8 @@ let storeWin = null;
 const dlDir = () => { const d = path.join(app.getPath('userData'), 'downloads'); fs.mkdirSync(d, { recursive: true }); return d; };
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 // Un archivo descargado: .nam → biblioteca; .wav → la ventana lo prepara como IR; .zip → se abre y se repite.
-async function importDownload(file) {
-  const ext = path.extname(file).toLowerCase(), name = path.basename(file, ext);
+async function importDownload(file, shownName) {
+  const ext = path.extname(file).toLowerCase(), name = shownName || path.basename(file, ext);
   if (ext === '.nam') {
     const key = libPutData('nam', fs.readFileSync(file, 'utf8'), name);
     toWin({ ev: 'store', kind: 'nam', ok: !!key, key, name, gearType: libIndex().find((x) => x.key === key)?.gearType || '' });
@@ -146,6 +146,21 @@ function openStore(url) {
     : (/^https:/.test(u) && shell.openExternal(u), { action: 'deny' })));
   storeWin.on('closed', () => { storeWin = null; });
 }
+// Archivos soltados en la ventana (ZIP de TONE3000, o varios .nam/.wav): se copian a descargas y entran como una descarga más.
+ipcMain.handle('lib:import', async (_e, files) => {
+  for (const p of (Array.isArray(files) ? files : []).slice(0, 50)) {
+    const src = path.resolve(String(p || '')), ext = path.extname(src).toLowerCase();
+    if (!['.nam', '.wav', '.zip'].includes(ext) || !fs.existsSync(src)) continue;
+    const dst = path.join(dlDir(), Date.now() + '-' + path.basename(src).replace(/[<>:"/\\|?*]/g, '_'));
+    fs.copyFileSync(src, dst);
+    toWin({ ev: 'store', kind: 'start', name: path.basename(src) });
+    // El nombre que se ve es el del archivo original, sin el prefijo de la copia.
+    const shown = path.join(path.dirname(dst), path.basename(src));
+    try { if (ext === '.zip') await importDownload(dst, path.basename(src, ext)); else { fs.renameSync(dst, shown); await importDownload(shown); } }
+    catch (err) { toWin({ ev: 'store', ok: false, name: path.basename(src), message: err.message }); }
+  }
+  return true;
+});
 ipcMain.on('store:open', (_e, url) => openStore(typeof url === 'string' && url.startsWith(STORE_URL) ? url : undefined));
 // La ventana pide los bytes de un .wav descargado (solo de la carpeta de descargas).
 ipcMain.handle('store:readWav', (_e, file) => { const f = path.resolve(String(file)); if (!f.startsWith(dlDir() + path.sep) || !/\.wav$/i.test(f)) return null; try { return fs.readFileSync(f); } catch (_) { return null; } });

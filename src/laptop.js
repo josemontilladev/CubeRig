@@ -283,6 +283,9 @@ function namMeta(text) {
   } catch (_) { return null; }
 }
 async function loadNamFile(slot, file) {
+  try { await loadNamFile0(slot, file); } catch (err) { toast('No se pudo cargar el modelo: ' + err.message, true); }
+}
+async function loadNamFile0(slot, file) {
   const text = await file.text();
   const meta = namMeta(text);
   if (!meta) { toast('El archivo no es un modelo .nam', true); return; }
@@ -295,6 +298,7 @@ async function loadNamFile(slot, file) {
   send({ cmd: 'use', [slot]: key });
   prune();
   S.sel = slot; paintChain(); renderDetail();
+  toast(`${shortName(S[slot])} → ${slot === 'amp' ? 'ampli' : BLOCKS.find((b) => b.id === slot).name.toLowerCase()} · ${sceneLabel(S.sc.active)}`);
 }
 async function loadCabFile(file) {
   try {
@@ -308,6 +312,7 @@ async function loadCabFile(file) {
     send({ cmd: 'use', cab: key });
     prune();
     S.sel = 'cab'; paintChain(); renderDetail();
+    toast(`${S.cab.name} → gabinete · ${sceneLabel(S.sc.active)}`);
   } catch (err) { toast('No se pudo leer la IR: ' + err.message, true); }
 }
 // ── Biblioteca y tienda integrada ────────────────────────────────────────
@@ -799,7 +804,7 @@ function renderDetail() {
   d.querySelectorAll('[data-drop]').forEach((z) => {
     z.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.add('over'); });
     z.addEventListener('dragleave', () => z.classList.remove('over'));
-    z.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.remove('over'); const f = e.dataTransfer.files?.[0]; if (!f) return; if (z.dataset.drop === 'cab') loadCabFile(f); else loadNamFile(z.dataset.drop, f); });
+    z.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); z.classList.remove('over'); const fl = [...(e.dataTransfer.files || [])], f = fl[0]; if (!f) return; if (fl.length > 1 || /\.zip$/i.test(f.name)) { importDropped(fl); return; } if (z.dataset.drop === 'cab') loadCabFile(f); else loadNamFile(z.dataset.drop, f); });
   });
 }
 
@@ -870,12 +875,20 @@ function initScenes() {
 // Arrastrar un archivo a la ventana en modo portátil: .nam al bloque elegido (o al ampli), .wav al gabinete.
 function onWindowDrop(e) {
   if (S.mode !== 'laptop') return false;
-  const f = e.dataTransfer?.files?.[0]; if (!f) return false;
+  const fl = [...(e.dataTransfer?.files || [])], f = fl[0]; if (!f) return false;
   e.preventDefault();
+  if (fl.length > 1 || /\.zip$/i.test(f.name)) { importDropped(fl); return true; }
   if (/\.nam$/i.test(f.name)) loadNamFile(NAM_SLOTS.includes(S.sel) ? S.sel : 'amp', f);
   else if (/\.wav$/i.test(f.name)) loadCabFile(f);
-  else toast('Arrastra un modelo .nam o una IR .wav', true);
+  else toast('Arrastra un modelo .nam, una IR .wav o el ZIP de TONE3000', true);
   return true;
+}
+// ZIP o varios archivos a la vez: entran en la biblioteca y salen en la tarjeta de descargas para elegir dónde van.
+export function importDropped(files) {
+  const ok = [...files].filter((x) => /\.(nam|wav|zip)$/i.test(x.name));
+  if (!ok.length) { toast('Solo se aceptan modelos .nam, IR .wav o un ZIP con ellos', true); return; }
+  if (!E?.importFiles) { toast('No se pudieron importar los archivos', true); return; }
+  E.importFiles(ok).catch((err) => toast('No se pudieron importar: ' + err.message, true));
 }
 
 // Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera algo más tranquila

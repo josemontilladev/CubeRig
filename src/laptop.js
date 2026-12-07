@@ -260,6 +260,8 @@ function measureNoise() {
     NOISE.on = false;
     const th = Math.round(Math.min(-20, Math.max(-96, NOISE.pk + S.p.input + 8)));
     if (NOISE.pk <= -119) { toast('No llega señal: revisa la entrada', true); renderDetail(); return; }
+    // Más de −45 dB no es ruido de fondo: se estaba tocando o la pedalera mete su sonido. No se toca la puerta.
+    if (NOISE.pk > -45) { toast(`Ruido en ${Math.round(NOISE.pk)} dB: demasiado alto. Apaga las cuerdas con la mano y repite (la puerta no se ha cambiado).`, true); renderDetail(); return; }
     S.sc.list.forEach((x) => { x.p.gate = th; x.p.gateOn = true; });
     saveScenes(); send({ cmd: 'set', gate: th, gateOn: true });
     paintChain(); renderDetail();

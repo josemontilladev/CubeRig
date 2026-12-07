@@ -173,6 +173,15 @@ struct Engine {
   float gEnv = 0, gGain = 1; bool gOpen = true; int gHold = 0;
   float sIn = 1, sVol = 0.5f, sCab = 1;
   float limGain = 1;
+  // Huecos NAM (0–2 pedales, 3 ampli): mezcla (encendido) y ganancia suavizadas, sin chasquidos.
+  float sMix[4] = {1, 1, 1, 1}, sGain[4] = {1, 1, 1, 1};
+  NamSlot* lastPtr[4] = {nullptr, nullptr, nullptr, nullptr};
+  // Cambio de escena: el hilo de control deja aquí lo nuevo y el de audio lo aplica en un
+  // fundido corto (baja ~4 ms, cambia todo a la vez entre dos bloques y sube ~8 ms).
+  struct Pending { uint32_t mask = 0; NamSlot* amp = nullptr; NamSlot* ped[3] = {nullptr, nullptr, nullptr}; Fir* cab = nullptr; uint32_t order = 0; } pendV;
+  std::atomic<bool> pend{false};
+  int fadeState = 0;   // 0 nada, 1 bajando, 2 subiendo
+  float fadeG = 1;
   std::vector<double> bufA, bufB;
   std::vector<float> mono;
 
@@ -203,12 +212,34 @@ static void rebuildEq() {
   E.p.eqDirty = true;
 }
 
-static inline void runNam(NamSlot* s, double* in, double* out, int n, float userDb) {
+// Un hueco NAM. Encender/apagar funde con la señal sin procesar (~20 ms) y el nivel se suaviza.
+// Devuelve true si el resultado quedó en `out`.
+static inline bool runSlot(int idx, NamSlot* s, bool on, double* in, double* out, int n, float userDb) {
+  const float sm = 1 - std::exp(-1.0f / (0.006f * (float)SR));
+  const float gT = s ? (float)(s->trim * std::pow(10.0, userDb / 20.0)) : 1.0f;
+  if (s != E.lastPtr[idx]) { E.lastPtr[idx] = s; E.sGain[idx] = gT; }   // modelo nuevo (dentro del fundido de escena)
+  if (!s) { E.sMix[idx] = 0; return false; }
+  const float target = on ? 1.0f : 0.0f;
+  if (!on && E.sMix[idx] < 1e-4f) { E.sMix[idx] = 0; return false; }   // apagado del todo: no gasta procesador
   double* ip[1] = {in};
   double* op[1] = {out};
   s->dsp->process(ip, op, n);
-  const double g = s->trim * std::pow(10.0, userDb / 20.0);
-  for (int i = 0; i < n; i++) out[i] *= g;
+  float g = E.sGain[idx], m = E.sMix[idx];
+  for (int i = 0; i < n; i++) {
+    g += (gT - g) * sm; m += (target - m) * sm;
+    out[i] = in[i] * (1 - m) + out[i] * g * m;
+  }
+  E.sGain[idx] = g; E.sMix[idx] = (on && m > 0.9999f) ? 1.0f : m;
+  return true;
+}
+// Aplica lo que dejó el hilo de control (solo el hilo de audio, entre dos bloques).
+static void commitPending() {
+  const auto& v = E.pendV;
+  if (v.mask & 1) E.amp = v.amp;
+  for (int i = 0; i < 3; i++) if (v.mask & (2u << i)) E.ped[i] = v.ped[i];
+  if (v.mask & 16) E.cab = v.cab;
+  if (v.mask & 32) E.p.order = v.order;
+  E.pend.store(false, std::memory_order_release);
 }
 
 // ── Hilo de audio ────────────────────────────────────────────────────────────
@@ -294,9 +325,9 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     if (id == 0xF) break;
     switch (id) {
       case 0: case 4: case 5: { const int pi = id == 0 ? 0 : (int)id - 3; NamSlot* ped = E.ped[pi].load();
-        if (ped && E.p.pedOn[pi].load()) { runNam(ped, cur, nxt, n, E.p.pedLevel[pi].load()); std::swap(cur, nxt); } break; }
+        if (runSlot(pi, ped, E.p.pedOn[pi].load(), cur, nxt, n, E.p.pedLevel[pi].load())) std::swap(cur, nxt); break; }
       case 1: { NamSlot* am = E.amp.load();
-        if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n, E.p.ampLevel.load()); std::swap(cur, nxt); } break; }
+        if (runSlot(3, am, E.p.ampOn.load(), cur, nxt, n, E.p.ampLevel.load())) std::swap(cur, nxt); break; }
       case 2:
         for (int i = 0; i < n; i++) {
           float x = (float)cur[i];
@@ -311,9 +342,14 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     }
   }
 
-  // 3) volumen y limitador
+  // 3) fundido de cambio de escena, volumen y limitador
+  if (E.fadeState == 0 && E.pend.load(std::memory_order_acquire)) E.fadeState = 1;
+  const float fOut = 1.0f / (0.004f * (float)SR), fIn = 1.0f / (0.008f * (float)SR);
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];
+    if (E.fadeState == 1) E.fadeG = std::max(0.0f, E.fadeG - fOut);
+    else if (E.fadeState == 2) { E.fadeG = std::min(1.0f, E.fadeG + fIn); if (E.fadeG >= 1.0f) E.fadeState = 0; }
+    x *= E.fadeG * E.fadeG;
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
     // Limitador: baja rápido si pasa de −1 dBFS, sube despacio. Y un recorte suave por si acaso.
@@ -330,6 +366,9 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   }
   for (ma_uint32 i = n; i < frames; i++) for (int c = 0; c < outCh; c++) out[i * outCh + c] = 0;
   E.peakIn = pkIn; E.peakOut = pOutPk;
+  // Bajada completa: se cambia todo entre este bloque y el siguiente, que empieza a subir.
+  // (Si otro hilo ya lo aplicó, o no queda nada pendiente, simplemente vuelve a subir.)
+  if (E.fadeState == 1 && (E.fadeG <= 0.0f || !E.pend.load(std::memory_order_acquire))) { if (E.pend.load(std::memory_order_acquire)) commitPending(); E.fadeState = 2; }
 }
 
 // ── Dispositivos ─────────────────────────────────────────────────────────────
@@ -566,27 +605,73 @@ static void loadIr(const json& c) {
 
 // Cambio de escena: apunta cada bloque a una entrada del almacén (o a nada).
 // Lo que va a empezar a sonar se deja limpio antes (sin restos de la última vez que sonó).
+// Orden de la cadena: «amp», «cab» y «eq» una vez cada uno; los pedales («pedal», «pedal2»,
+// «pedal3») son opcionales. Devuelve false si la lista no vale.
+static bool parseOrder(const json& l, uint32_t& out) {
+  if (!l.is_array()) return false;
+  static const char* names[6] = {"pedal", "amp", "cab", "eq", "pedal2", "pedal3"};
+  uint32_t o = 0xFFFFFFFFu; int seen = 0, k = 0;
+  for (auto& v : l) {
+    if (!v.is_string() || k >= 6) return false;
+    int id = -1; for (int j = 0; j < 6; j++) if (v.get<std::string>() == names[j]) id = j;
+    if (id < 0 || (seen & (1 << id))) return false;
+    seen |= 1 << id; o = (o & ~(0xFu << (k * 4))) | ((uint32_t)id << (k * 4)); k++;
+  }
+  if ((seen & 0xE) != 0xE) return false;
+  out = o; return true;
+}
+// Espera a que el hilo de audio aplique lo pendiente (unos ms). Si el audio no corre, se aplica aquí.
+static bool gInRender = false;   // render sin conexión: el «hilo de audio» es este mismo
+static void waitPending() {
+  if (gInRender) { if (E.pend.load()) commitPending(); return; }
+  for (int i = 0; i < 200 && E.pend.load(std::memory_order_acquire); i++) {
+    if (!E.running) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  if (E.pend.load(std::memory_order_acquire)) commitPending();
+}
+static void postPending(const Engine::Pending& v) {
+  if (!v.mask) return;
+  waitPending();
+  E.pendV = v;
+  if (gInRender) { E.pend.store(true); return; }
+  if (!E.running) { commitPending(); return; }
+  E.pend.store(true, std::memory_order_release);
+  waitPending();
+}
+
+// Cambio de escena: apunta cada bloque a una entrada del almacén (o a nada), y opcionalmente el orden.
+// Todo cambia a la vez, dentro de un fundido corto. Lo que va a empezar a sonar se deja limpio antes.
 static void useScene(const json& c) {
   json missing = json::array();
-  auto pick = [&](const char* k, std::atomic<NamSlot*>& active) {
+  waitPending();
+  Engine::Pending v;
+  auto pick = [&](const char* k, uint32_t bit, std::atomic<NamSlot*>& now, NamSlot*& dst) {
     if (!c.contains(k)) return;
-    if (c[k].is_null()) { active = nullptr; return; }
-    auto it = gNam.find(c[k].get<std::string>());
-    if (it == gNam.end()) { missing.push_back(c[k]); return; }
-    NamSlot* t = it->second.get();
-    if (!inUse(t)) t->dsp->Reset(SR, gMaxBlock);
-    active = t;
-  };
-  pick("pedal", E.ped[0]); pick("pedal2", E.ped[1]); pick("pedal3", E.ped[2]); pick("amp", E.amp);
-  if (c.contains("cab")) {
-    if (c["cab"].is_null()) E.cab = nullptr;
-    else {
-      auto it = gIr.find(c["cab"].get<std::string>());
-      if (it == gIr.end()) missing.push_back(c["cab"]);
-      else { Fir* f = it->second.get(); if (E.cab.load() != f) std::fill(f->hist.begin(), f->hist.end(), 0.0f); E.cab = f; }
+    NamSlot* t = nullptr;
+    if (!c[k].is_null()) {
+      auto it = gNam.find(c[k].get<std::string>());
+      if (it == gNam.end()) { missing.push_back(c[k]); return; }
+      t = it->second.get();
     }
-    rebuildEq();
+    if (t == now.load()) return;
+    if (t && !inUse(t)) t->dsp->Reset(SR, gMaxBlock);
+    dst = t; v.mask |= bit;
+  };
+  pick("amp", 1, E.amp, v.amp); pick("pedal", 2, E.ped[0], v.ped[0]); pick("pedal2", 4, E.ped[1], v.ped[1]); pick("pedal3", 8, E.ped[2], v.ped[2]);
+  if (c.contains("cab")) {
+    Fir* f = nullptr; bool ok = true;
+    if (!c["cab"].is_null()) {
+      auto it = gIr.find(c["cab"].get<std::string>());
+      if (it == gIr.end()) { missing.push_back(c["cab"]); ok = false; }
+      else f = it->second.get();
+    }
+    if (ok && f != E.cab.load()) { if (f) std::fill(f->hist.begin(), f->hist.end(), 0.0f); v.cab = f; v.mask |= 16; }
   }
+  uint32_t o;
+  if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { v.order = o; v.mask |= 32; }
+  postPending(v);
+  if (v.mask & 16) rebuildEq();
   send({{"ev", "use"}, {"ok", missing.empty()}, {"missing", missing}});
 }
 // Libera del almacén lo que ya no usa ninguna escena.
@@ -614,19 +699,8 @@ static void setParams(const json& c) {
   b("pedalOn", E.p.pedOn[0]); b("pedal2On", E.p.pedOn[1]); b("pedal3On", E.p.pedOn[2]);
   f("pedalLevel", E.p.pedLevel[0]); f("pedal2Level", E.p.pedLevel[1]); f("pedal3Level", E.p.pedLevel[2]);
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
-  if (c.contains("order") && c["order"].is_array()) {
-    // «amp», «cab» y «eq» una vez cada uno; los pedales («pedal», «pedal2», «pedal3») son opcionales.
-    // Si la lista no vale, se ignora.
-    static const char* names[6] = {"pedal", "amp", "cab", "eq", "pedal2", "pedal3"};
-    uint32_t o = 0xFFFFFFFFu; int seen = 0, k = 0;
-    for (auto& v : c["order"]) {
-      if (!v.is_string() || k >= 6) { seen = -1; break; }
-      int id = -1; for (int j = 0; j < 6; j++) if (v.get<std::string>() == names[j]) id = j;
-      if (id < 0 || (seen & (1 << id))) { seen = -1; break; }
-      seen |= 1 << id; o = (o & ~(0xFu << (k * 4))) | ((uint32_t)id << (k * 4)); k++;
-    }
-    if (seen > 0 && (seen & 0xE) == 0xE) E.p.order = o;
-  }
+  uint32_t o;
+  if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }
   rebuildEq();
 }
 
@@ -694,10 +768,16 @@ static void render(const json& c) {
   resetModels(128);
   std::vector<float> out(in.size() * 2);
   auto t0 = std::chrono::steady_clock::now();
+  // «switches»: [{"at": segundos, "use": {…como el comando use…}}] para probar los cambios de escena.
+  std::vector<std::pair<size_t, json>> sw;
+  if (c.contains("switches") && c["switches"].is_array()) for (auto& x : c["switches"]) sw.push_back({(size_t)(x.value("at", 0.0) * SR), x.value("use", json::object())});
+  size_t swi = 0; gInRender = true; E.fadeState = 0; E.fadeG = 1;
   for (size_t o = 0; o < in.size(); o += 128) {
+    while (swi < sw.size() && sw[swi].first <= o) { json u = sw[swi++].second; u["cmd"] = "use"; useScene(u); }
     ma_uint32 n = (ma_uint32)std::min<size_t>(128, in.size() - o);
     processBlock(&in[o], 1, &out[o * 2], 2, n);
   }
+  gInRender = false; if (E.pend.load()) commitPending(); E.fadeState = 0; E.fadeG = 1;
   double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   double peak = 0, sum = 0, peakIn = 0, sumIn = 0; size_t bad = 0, clip = 0;
   for (size_t i = 0; i < in.size(); i++) {

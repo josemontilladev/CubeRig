@@ -144,10 +144,12 @@ async function pushAll() {
   for (const [key, v] of ir) E.loadKey('ir', null, key, v.name, true);
   if (!pending) applyScene();
 }
+// Modelos, IR y orden van juntos en «use»: el motor los cambia a la vez dentro de un fundido de
+// unos milisegundos (sin chasquidos). Niveles y encendidos llegan después y se suavizan solos.
 function applyScene() {
-  send({ cmd: 'set', ...S.p, order: S.order });
   const k = (slot) => (S.order.includes(slot) && S[slot]?.key) || null;
-  send({ cmd: 'use', pedal: k('pedal'), pedal2: k('pedal2'), pedal3: k('pedal3'), amp: S.amp?.key || null, cab: S.cab?.key || null });
+  send({ cmd: 'use', pedal: k('pedal'), pedal2: k('pedal2'), pedal3: k('pedal3'), amp: S.amp?.key || null, cab: S.cab?.key || null, order: S.order });
+  send({ cmd: 'set', ...S.p });
 }
 // Libera del motor lo que ya no usa ninguna escena.
 // Lo que usan las escenas queda apuntado en la biblioteca (para elegirlo desde «Biblioteca…»).
@@ -163,11 +165,13 @@ function prune() { const { nam, ir } = usedKeys(); send({ cmd: 'keep', nam: [...
 export function setScene(i, why) {
   if (!(Number.isInteger(i) && i >= 0 && i < S.sc.list.length)) return;
   const changed = i !== S.sc.active;
-  S.sc.active = i; saveScenes();
-  applyScene();
-  if (S.mode === 'laptop') { paintScenes(); paintChain(); renderDetail(); }
+  S.sc.active = i;
+  applyScene();                                   // primero el sonido
   if (changed || why === 'footswitch' || why === 'bank') showScene(why);
+  // Lo demás (guardar y repintar) en el siguiente fotograma: varias pisadas seguidas se agrupan.
+  if (!sceneFrame) sceneFrame = requestAnimationFrame(() => { sceneFrame = 0; saveScenes(); if (S.mode === 'laptop') { paintScenes(); paintChain(); renderDetail(); } paintLib(); });
 }
+let sceneFrame = 0;
 // Footswitch k: cambia a esa letra del banco actual; si ya suena, pasa al banco siguiente (y del último al primero).
 export function footswitch(k) {
   const a = S.sc.active, b = bankOf(a);
@@ -868,7 +872,7 @@ function onWindowDrop(e) {
 
 // Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera algo más tranquila
 // (solo hace falta ver la doble pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
-const FS_PAUSE_PEDAL = 60;
+const FS_PAUSE_PEDAL = 30;
 const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
 // Doble pisada en B (menos de medio segundo) → cambia de modo. La primera pisada ya cambió de escena:
 // se deshace. En la pedalera, B se enciende y se apaga, así que su sección queda como estaba.

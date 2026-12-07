@@ -17,8 +17,21 @@ export const onDevice = (f) => { listeners.add(f); return () => listeners.delete
 
 let access = null, out = null, inp = null;
 // Una sola conversación a la vez con la pedalera (lecturas, cambios en vivo, IR).
-let chain = Promise.resolve();
-function exclusive(fn) { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; }
+// Cola de órdenes a la pedalera: de una en una. Los footswitches y los cambios en vivo van por
+// delante de lo largo (leer o guardar IR), para que escenas y perillas respondan al momento.
+const Q = { hi: [], lo: [], busy: false };
+function exclusive(fn, hi = false) {
+  return new Promise((resolve, reject) => { (hi ? Q.hi : Q.lo).push({ fn, resolve, reject }); runQueue(); });
+}
+async function runQueue() {
+  if (Q.busy) return;
+  Q.busy = true;
+  while (Q.hi.length || Q.lo.length) {
+    const j = (Q.hi.length ? Q.hi : Q.lo).shift();
+    try { j.resolve(await j.fn()); } catch (err) { j.reject(err); }
+  }
+  Q.busy = false;
+}
 let waiter = null;             // { cmd, resolve, timer }
 export const state = { connected: false, name: '', port: '', demo: true, error: '' };
 
@@ -197,7 +210,7 @@ async function pump() {
   while (pending.size && state.connected) {
     const [k, v] = pending.entries().next().value;
     pending.delete(k);
-    try { await exclusive(() => write(5, liveAddr(v.preset, v.key), [v.value], 1500)); } catch (err) { emit({ type: 'error', message: err.message }); }
+    try { await exclusive(() => write(5, liveAddr(v.preset, v.key), [v.value], 1500), true); } catch (err) { emit({ type: 'error', message: err.message }); }
     await sleep(45);
   }
   pumping = false;
@@ -223,33 +236,47 @@ export async function readStatus() {
 // La pedalera no avisa cuando la pisas, pero cada footswitch enciende o apaga su sección
 // y eso se ve en su memoria de trabajo (tipo 4): A (IR CAB · REVERB) en 0x6E0,
 // B (DELAY · MOD) en 0x63C y C (TONE · AMP) en 0x10 (0 apagado, 2 encendido).
-// Se leen esos 3 bytes en bucle (unas 3 vueltas por segundo; más rápido colgó la pedalera).
+// Se leen en bucle con una pausa entre vueltas (sin pausas la pedalera se colgó). A y B caen en
+// la misma zona: una sola lectura de 165 bytes (tarda lo mismo que 1 byte, ~20 ms) trae los dos.
 const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
-export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30 };
+const FS_READS = [{ addr: 0x63c, len: 0xa5, keys: { B: 0, A: 0xa4 } }, { addr: 0x10, len: 1, keys: { C: 0 } }];
+const FS_READS_SAFE = Object.entries(FS_ADDR).map(([k, a]) => ({ addr: a, len: 1, keys: { [k]: 0 } }));
+let fsBigFails = 0;   // si la lectura doble falla varias veces seguidas, se vuelve a leer byte a byte
+export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30, cycleMs: 0, readMs: 0 };
 /** pause: descanso entre vueltas (30 ms en modo portátil; más en modo pedalera, donde solo hace falta ver A+C y las secciones). */
 export function watchFootswitches(on, pause = FS_PAUSE) {
   fsWatch.pause = pause;
   if (on && !fsWatch.running) { fsWatch.running = true; fsWatch.last = null; fsLoop(++fsGen); }
   else if (!on) fsWatch.running = false;
 }
-// Cada lectura tarda ~22 ms. Se avisa en cuanto un byte cambia (sin esperar a leer los tres)
-// y se descansa poco entre vueltas: una pisada se detecta en ~50 ms de media.
-export const FS_PAUSE = 30;
+// La pedalera atiende una petición cada ~48 ms (medido: da igual la pausa que se deje). Una vuelta
+// son 2 lecturas (~96 ms): una pisada se nota en ~50–100 ms. Se avisa en cuanto cambia un byte.
+// La pausa corta entre vueltas no cuesta tiempo y evita que la pedalera se cuelgue.
+export const FS_PAUSE = 20;
 let fsGen = 0;
 async function fsLoop(gen) {
   const last = {};
   while (fsWatch.running && gen === fsGen) {
     if (state.connected) {
       try {
-        for (const [k, a] of Object.entries(FS_ADDR)) {
+        const c0 = performance.now();
+        for (const r of fsBigFails >= 3 ? FS_READS_SAFE : FS_READS) {
           if (!fsWatch.running || gen !== fsGen) break;
-          const v = (await exclusive(() => read(4, a, 1, 900)))[0];
-          if (k in last && v !== last[k]) emit({ type: 'footswitch', fs: k, on: v !== 0 });
-          last[k] = v;
+          let d;
+          try { d = await exclusive(() => read(4, r.addr, r.len, 900), true); if (r.len > 1) fsBigFails = 0; }
+          catch (err) { if (r.len > 1) fsBigFails++; throw err; }
+          for (const [k, off] of Object.entries(r.keys)) {
+            const v = d[off];
+            if (k in last && v !== last[k]) emit({ type: 'footswitch', fs: k, on: v !== 0 });
+            last[k] = v;
+          }
         }
         fsWatch.polls++; fsWatch.last = { ...last };
+        fsWatch.readMs = fsWatch.readMs ? fsWatch.readMs * 0.9 + (performance.now() - c0) * 0.1 : performance.now() - c0;
       } catch (_) { fsWatch.fails++; for (const k in last) delete last[k]; fsWatch.last = null; await sleep(700); }
     } else { for (const k in last) delete last[k]; fsWatch.last = null; }
+    const p0 = performance.now();
     await sleep(state.connected ? fsWatch.pause : 300);
+    fsWatch.cycleMs = fsWatch.readMs + (performance.now() - p0);
   }
 }

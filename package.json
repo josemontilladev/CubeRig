@@ -8,12 +8,12 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/proto.test.mjs tests/ir.test.mjs",
-    "build": "electron-builder --win",
-    "release": "electron-builder --win --publish always"
+    "build": "node scripts/build.cjs",
+    "release": "node scripts/build.cjs --publish always"
   },
   "devDependencies": {
     "electron": "45.3.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "type": "module",
   "dependencies": {
@@ -40,6 +40,9 @@
     "directories": {
       "output": "dist",
       "buildResources": "assets"
+    },
+    "toolsets": {
+      "nsis": "1.2.1"
     },
     "files": [
       "main.cjs",

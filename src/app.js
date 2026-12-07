@@ -236,8 +236,8 @@ function irPanelHtml() {
         <option value="min"${ir.mode === 'min' ? ' selected' : ''}${p.canMinPhase ? '' : ' disabled'}>Fase mínima</option>
         <option value="lin"${ir.mode === 'lin' ? ' selected' : ''}>Recorte directo</option></select></label>
       <label class="irdist">Distancia <input type="range" min="0" max="100" value="${ir.distance}" data-ir="dist"><output>${ir.distance} %</output></label>
-      <button type="button" class="btn btn-ghost" data-ir="send"${dev.state.connected && !sending && !S.irSave ? '' : ' disabled'}>${sending ? 'Enviando… ' + Math.round(ir.sending * 100) + ' %' : ir.onPedal ? 'Volver a enviar' : 'Probar en la pedalera'}</button>
-      <div class="irbtns"><button type="button" class="btn btn-ghost" data-ir="pick">Otra IR…</button><button type="button" class="btn btn-ghost" data-ir="clear">Quitar</button></div>
+      <button type="button" class="btn btn-ghost btn-try" data-ir="send"${dev.state.connected && !sending && !S.irSave ? '' : ' disabled'}>${icon('out')}${sending ? 'Enviando… ' + Math.round(ir.sending * 100) + ' %' : ir.onPedal ? 'Volver a enviar' : 'Probar en la pedalera'}</button>
+      <div class="irbtns"><button type="button" class="btn btn-text" data-ir="pick">${icon('folder')}Otra IR…</button><button type="button" class="btn btn-text" data-ir="clear">${icon('trash')}Quitar</button></div>
       <div class="irsave"><b class="irside-t">Guardar en la pedalera</b>
         <div class="irsave-row"><select data-ir="slot" aria-label="Hueco de la pedalera">${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<option value="${k}"${k === slotPick ? ' selected' : ''}>${esc(slotLabel(k))}</option>`).join('')}</select>
         <button type="button" class="btn btn-primary" data-ir="save"${canSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Guardar'}</button></div>

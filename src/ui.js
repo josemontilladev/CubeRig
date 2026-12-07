@@ -106,8 +106,10 @@ function move(d) {
 }
 /** Activa los desplegables propios en toda la ventana (una vez). */
 export function initSelects() {
-  const scan = () => { document.querySelectorAll('select:not([data-cs])').forEach(enhance); document.querySelectorAll('select[data-cs]').forEach(syncBtn); if (CS.sel && !CS.sel.isConnected) closeSel(); };
+  const scan = () => { document.querySelectorAll('select:not([data-cs])').forEach(enhance); document.querySelectorAll('select[data-cs]').forEach(syncBtn); document.querySelectorAll('input[type="range"]').forEach(rangeFill); if (CS.sel && !CS.sel.isConnected) closeSel(); };
   scan();
+  document.addEventListener('input', (e) => { if (e.target.matches?.('input[type="range"]')) rangeFill(e.target); }, true);
+  initTips();
   new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('pointerdown', () => closeSel());
   window.addEventListener('resize', () => closeSel());
@@ -120,4 +122,38 @@ export function initSelects() {
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(CS.idx); }
     else if (e.key === 'Tab') closeSel();
   }, true);
+}
+
+// Deslizadores: la parte recorrida se pinta con el color de la app (variable --pct).
+function rangeFill(r) {
+  const min = +r.min || 0, max = r.max === '' ? 100 : +r.max, pct = max > min ? ((+r.value - min) / (max - min)) * 100 : 0;
+  const v = pct.toFixed(1) + '%'; if (r.style.getPropertyValue('--pct') !== v) r.style.setProperty('--pct', v);
+}
+
+// Avisos al pasar el ratón: el «title» del sistema se cambia por una burbuja con el estilo de la app.
+// El texto se guarda en data-tip para que el sistema no saque el suyo encima.
+function initTips() {
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.append(tip);
+  let cur = null, timer = 0;
+  const hide = () => { clearTimeout(timer); timer = 0; cur = null; tip.classList.remove('show'); };
+  const show = (el) => {
+    const t = el.dataset.tip; if (!t || !el.isConnected) return;
+    tip.textContent = t; tip.style.left = '0px'; tip.style.top = '0px';
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let top = r.bottom + 8; if (top + h > innerHeight - 6) top = r.top - h - 8;
+    tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 6)) + 'px';
+    tip.style.top = Math.max(6, top) + 'px';
+    tip.classList.add('show');
+  };
+  document.addEventListener('pointerover', (e) => {
+    const el = e.target.closest?.('[title], [data-tip]'); if (el === cur) return;
+    hide(); if (!el) return;
+    if (el.hasAttribute('title')) { const t = el.getAttribute('title'); el.removeAttribute('title'); if (t) { el.dataset.tip = t; if (!el.hasAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', t); } }
+    if (!el.dataset.tip) return;
+    cur = el; timer = setTimeout(() => show(el), 450);
+  });
+  document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('keydown', hide, true);
+  document.addEventListener('scroll', hide, true);
+  window.addEventListener('blur', hide);
 }

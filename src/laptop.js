@@ -711,7 +711,7 @@ function namPanel(slot) {
   const m = S[slot];
   const what = slot === 'amp' ? 'amplificador' : 'pedal';
   if (!m) {
-    return `<div class="lt-drop" data-drop="${slot}"><b>Arrastra aquí un modelo .nam</b><span>o</span><button type="button" class="btn btn-primary" data-load="${slot}">Elegir archivo…</button>
+    return `<div class="lt-drop" data-drop="${slot}"><b>Arrastra aquí un modelo .nam</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="${slot}">Elegir archivo…</button>
       ${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   }
   const mt = m.meta || {};
@@ -727,7 +727,7 @@ function namPanel(slot) {
       ${facts.length ? `<p class="lt-facts">${esc(facts.join(' · '))}</p>` : ''}
       ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
       ${lookChooser(slot, m)}
-      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="${slot}">Quitar</button></div>
+      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">${icon('folder')}Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="${slot}">${icon('trash')}Quitar</button></div>
     </div>
     <div class="lt-model-side"><button type="button" class="onoff${isOn({ id: slot }) ? ' on' : ''}" data-onoff="${slot}">${isOn({ id: slot }) ? 'Encendido' : 'Apagado'}</button><div class="knobs" data-ref="knobs"></div></div>
   </div>`;
@@ -751,9 +751,9 @@ function renderDetail() {
   else if (b.id === 'cab') {
     ctl = S.cab
       ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabGraph()}</div>
-         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">Quitar</button>
+         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">${icon('folder')}Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button>
          <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
-      : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
+      : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
          ${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(catOf(b.id)?.icon || 'gate')}${esc(b.name)}</h2><p>${esc(b.desc)}</p>

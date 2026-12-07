@@ -403,6 +403,8 @@ $('#btn-factory').addEventListener('click', () => {
 });
 $('#btn-ir').addEventListener('click', () => $('#ir-file').click());
 $('#btn-library').innerHTML = icon('folder');
+// Descargar IR de TONE3000 (siempre a mano en modo pedalera): al llegar, se abre en el panel del Cab.
+$('#btn-t3k-ir').addEventListener('click', () => { const u = 'https://www.tone3000.com/search?gear=ir'; const E = window.cuberigEngine; if (E?.openStore) E.openStore(u); else window.open(u); });
 $('#btn-library').addEventListener('click', () => toast('Mis presets: llega en el siguiente paso'));
 
 dev.onDevice((e) => {

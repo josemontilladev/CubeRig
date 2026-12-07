@@ -120,7 +120,7 @@
         ? `<div class="bank"><button type="button" data-bank="-1" aria-label="Banco anterior">‹</button><span>Banco <b>${Math.floor(SC.active / 3) + 1}</b> de ${SC.names.length / 3}</span><button type="button" data-bank="1" aria-label="Banco siguiente">›</button></div>`
         : `<span>${SC.footswitches ? 'Footswitches A · B · C' : 'Pisa A, B o C en la pedalera'}</span>`}</div>
       <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${'ABC'[j]}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
-    return `${power}${scenes}${board(tiles, 'Toca para editar · mantén pulsado para mover', ids.length)}${ed}`;
+    return `<div class="cols"><div class="col-a"><div class="only-port">${power}</div>${scenes}${board(tiles, 'Toca para editar · mantén pulsado para mover', ids.length)}</div><div class="col-b"><div class="only-land">${power}</div>${ed}</div></div>`;
   }
 
   // ── Modo pedalera ──────────────────────────────────────────────────────
@@ -151,10 +151,10 @@
     const tiles = D.effects.map((e) => tile({ id: e.id, name: e.name, kind: kind(e), look: look(e), on: !!P[e.sw], sel: e === sel })).join('');
     const ed = editor({ id: sel.id, name: sel.name, kind: kind(sel), look: look(sel), sw: { on: !!P[sel.sw] },
       body: `${panels[sel.id]()}<p>${shared ? `Interruptor ${SW_NAME[sel.sw]}: se enciende y apaga junto con ${esc(shared)}.` : `Interruptor ${SW_NAME[sel.sw]} de la pedalera.`}</p>` });
-    return `${D.connected ? '' : '<p class="notice">La pedalera no está conectada al PC: los cambios se ven, pero no suenan.</p>'}
+    return `<div class="cols"><div class="col-a">${D.connected ? '' : '<p class="notice">La pedalera no está conectada al PC: los cambios se ven, pero no suenan.</p>'}
       <div class="presets">${D.names.map((n, i) => `<button type="button" data-preset="${i}" class="${i === D.cur ? 'on' : ''}"><b>${'ABC'[i]}</b><span>${esc(n)}</span></button>`).join('')}</div>
       ${D.dirty ? `<div class="savebar"><span>Cambios sin guardar</span><button type="button" class="btn btn-save${armed() ? ' armed' : ''}" data-save${D.connected ? '' : ' disabled'}>${armed() ? 'Toca otra vez para confirmar' : 'Guardar en la pedalera'}</button></div>` : ''}
-      ${board(tiles, 'Toca un efecto para editarlo', D.effects.length)}${ed}`;
+      ${board(tiles, 'Toca un efecto para editarlo', D.effects.length)}</div><div class="col-b">${ed}</div></div>`;
   }
 
   // ── Pintado: estructura solo si cambió; valores siempre (sin romper un gesto) ──
@@ -191,8 +191,8 @@
     subs();
     if (st.mode === 'laptop') {
       const m = st.laptop.meter;
-      for (const k of ['in', 'out']) { const i = app.querySelector(`[data-meter="${k}"]`); if (i) i.style.transform = `scaleX(${m ? Math.max(0, Math.min(1, (m[k] + 60) / 60)) : 0})`; }
-      const l = app.querySelector('[data-lat]'); if (l) l.textContent = st.laptop.latency || '';
+      for (const k of ['in', 'out']) app.querySelectorAll(`[data-meter="${k}"]`).forEach((i) => { i.style.transform = `scaleX(${m ? Math.max(0, Math.min(1, (m[k] + 60) / 60)) : 0})`; });
+      app.querySelectorAll('[data-lat]').forEach((l) => { l.textContent = st.laptop.latency || ''; });
     }
   }
   function subs() { app.querySelectorAll('[data-sub]').forEach((s) => { const f = SUB[s.dataset.sub]; if (!f) return; const t = f(); if (s.textContent !== t) s.textContent = t; }); }

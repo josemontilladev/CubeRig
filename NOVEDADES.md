@@ -1,5 +1,4 @@
-Primera versión instalable de CubeRig.
-- Editor de la Cube Baby por USB: escenas A·B·C, modelos de ampli, IR propias guardadas en la pedalera.
-- Modo portátil con NAM: hasta 3 pedales, ampli, gabinete y EQ; biblioteca con lo descargado de TONE3000.
-- Control desde el móvil con el tablero de miniaturas de la cadena.
-- Aviso en la cabecera cuando sale una versión nueva.
+- Móvil: la cadena se ve con miniaturas de cada pedal, ampli y gabinete; toca uno para editarlo debajo.
+- Móvil: en horizontal, la cadena a la izquierda y el editor a la derecha.
+- Móvil: mantén pulsada una miniatura para cambiar el orden de la cadena (modo portátil).
+- El panel inferior tiene el mismo alto en modo pedalera y en modo portátil.

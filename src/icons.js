@@ -16,6 +16,7 @@ const P = {
   power: '<path d="M12 3.5v7.5"/><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0"/>',
   chevL: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
   chevR: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
+  chevD: '<path d="M6.5 9.5 12 15l5.5-5.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
   bank: '<rect x="3.5" y="4" width="17" height="5" rx="1.5"/><rect x="3.5" y="10.5" width="17" height="5" rx="1.5" opacity=".7"/><rect x="3.5" y="17" width="17" height="3.5" rx="1.5" opacity=".45"/>',

@@ -29,3 +29,95 @@ export function confirmDialog({ icon = 'alert', title, text = '', ok = 'Aceptar'
     requestAnimationFrame(() => { wrap.classList.add('show'); wrap.querySelector('[data-r="1"]').focus(); });
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Desplegables con el estilo de la app. Cada <select> se queda en la página (oculto) y sigue
+// siendo el que manda: el botón de encima abre una lista propia y al elegir se cambia su valor
+// y se lanza «change», así el resto del código no cambia. Se aplica solo a los que van apareciendo.
+// ─────────────────────────────────────────────────────────────────────────
+const CS = { pop: null, sel: null, btn: null, idx: -1 };
+const optLabel = (sel) => sel.options[sel.selectedIndex]?.textContent || '';
+function syncBtn(sel) {
+  const b = sel.nextElementSibling; if (!b?.classList.contains('csel')) return;
+  const t = optLabel(sel);
+  if (b.firstElementChild.textContent !== t) b.firstElementChild.textContent = t;
+  b.disabled = sel.disabled;
+  if (sel.title && b.title !== sel.title) b.title = sel.title;
+}
+function enhance(sel) {
+  if (sel.dataset.cs || sel.multiple || sel.size > 1) return;
+  sel.dataset.cs = '1'; sel.classList.add('cs-native'); sel.tabIndex = -1;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'csel';
+  b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-expanded', 'false');
+  const lab = sel.getAttribute('aria-label') || sel.closest('label')?.textContent.trim().split('\n')[0] || '';
+  if (lab) b.setAttribute('aria-label', lab);
+  b.innerHTML = `<span></span>${ic('chevD')}`;
+  sel.after(b); syncBtn(sel);
+  sel.addEventListener('change', () => syncBtn(sel));
+  b.addEventListener('click', (e) => { e.stopPropagation(); if (CS.sel === sel) closeSel(); else openSel(sel, b); });
+  b.addEventListener('keydown', (e) => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key) && CS.sel !== sel) { e.preventDefault(); openSel(sel, b); } });
+}
+function paintPop() {
+  const sel = CS.sel; if (!sel) return;
+  CS.pop.innerHTML = [...sel.options].map((o, i) => `<div role="option" class="cs-opt${i === sel.selectedIndex ? ' on' : ''}${i === CS.idx ? ' hi' : ''}${o.disabled ? ' off' : ''}" data-i="${i}" aria-selected="${i === sel.selectedIndex}"><span>${esc(o.textContent)}</span>${i === sel.selectedIndex ? ic('check') : ''}</div>`).join('');
+}
+function place() {
+  const r = CS.btn.getBoundingClientRect(), p = CS.pop;
+  p.style.minWidth = r.width + 'px';
+  const h = Math.min(p.scrollHeight, 320), below = innerHeight - r.bottom - 10, above = r.top - 10;
+  const up = below < h && above > below;
+  p.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + 'px';
+  p.style.left = Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8)) + 'px';
+  p.style.top = (up ? r.top - Math.min(h, above) - 6 : r.bottom + 6) + 'px';
+  p.classList.toggle('up', up);
+}
+function openSel(sel, btn) {
+  closeSel();
+  if (sel.disabled) return;
+  if (!CS.pop) {
+    CS.pop = document.createElement('div'); CS.pop.className = 'cs-pop'; CS.pop.setAttribute('role', 'listbox');
+    document.body.append(CS.pop);
+    CS.pop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    CS.pop.addEventListener('click', (e) => { const o = e.target.closest('.cs-opt'); if (o && !o.classList.contains('off')) choose(+o.dataset.i); });
+    CS.pop.addEventListener('mousemove', (e) => { const o = e.target.closest('.cs-opt'); if (o && +o.dataset.i !== CS.idx) { CS.idx = +o.dataset.i; CS.pop.querySelectorAll('.cs-opt').forEach((x) => x.classList.toggle('hi', +x.dataset.i === CS.idx)); } });
+  }
+  CS.sel = sel; CS.btn = btn; CS.idx = sel.selectedIndex;
+  syncBtn(sel); paintPop();
+  CS.pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.classList.add('open');
+  place();
+  CS.pop.querySelector('.cs-opt.on')?.scrollIntoView({ block: 'nearest' });
+}
+function closeSel() {
+  if (!CS.sel) return;
+  CS.pop.hidden = true; CS.btn?.setAttribute('aria-expanded', 'false'); CS.btn?.classList.remove('open');
+  CS.sel = null; CS.btn = null;
+}
+function choose(i) {
+  const sel = CS.sel, btn = CS.btn; if (!sel) return;
+  closeSel();
+  if (i !== sel.selectedIndex) { sel.selectedIndex = i; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  syncBtn(sel); if (btn?.isConnected) btn.focus();
+}
+function move(d) {
+  const o = [...CS.sel.options]; let i = CS.idx;
+  for (let k = 0; k < o.length; k++) { i = (i + d + o.length) % o.length; if (!o[i].disabled) break; }
+  CS.idx = i; paintPop(); CS.pop.querySelector('.cs-opt.hi')?.scrollIntoView({ block: 'nearest' });
+}
+/** Activa los desplegables propios en toda la ventana (una vez). */
+export function initSelects() {
+  const scan = () => { document.querySelectorAll('select:not([data-cs])').forEach(enhance); document.querySelectorAll('select[data-cs]').forEach(syncBtn); if (CS.sel && !CS.sel.isConnected) closeSel(); };
+  scan();
+  new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('pointerdown', () => closeSel());
+  window.addEventListener('resize', () => closeSel());
+  document.addEventListener('scroll', (e) => { if (CS.sel && !CS.pop.contains(e.target)) closeSel(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (!CS.sel) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const b = CS.btn; closeSel(); b?.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(CS.idx); }
+    else if (e.key === 'Tab') closeSel();
+  }, true);
+}

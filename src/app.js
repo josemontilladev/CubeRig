@@ -10,7 +10,7 @@ import * as dev from './device.js';
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, CAT, VIEW, setView } from './gear.js';
 import { icon } from './icons.js';
-import { confirmDialog } from './ui.js';
+import { confirmDialog, initSelects } from './ui.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
@@ -480,3 +480,5 @@ dev.onDevice((e) => {
 initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();
+// Desplegables con el estilo de la app (en las dos vistas y en los paneles).
+initSelects();

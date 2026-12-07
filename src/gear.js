@@ -44,7 +44,7 @@ function block({ id, name, on, sub = '', subRef = '', note = '', noteRef = false
 /** Efecto genérico (pedal, entrada, EQ, mod, delay, reverb). */
 export function stompHtml({ id, name, on, sub = '', toggle = id, knobs = [], look = null, title = '' }) {
   if (VIEW === 'real') return realStomp({ id, name, on, sub, toggle, knobs, look, title });
-  return block({ id, name, on, sub, toggle: toggle || null, empty: sub === 'Vacío', color: look ? PEDAL_LOOKS[look]?.color : '' });
+  return block({ id, name, on, sub: sub || title, toggle: toggle || null, empty: sub === 'Vacío', color: look ? PEDAL_LOOKS[look]?.color : '' });
 }
 /** Ampli: el modelo como subtítulo. `refs` marca los textos que el modo pedalera actualiza sin repintar. */
 export function ampHtml({ on = true, title, sub, refs = false, toggle = 'amp', knobs = [], brand = 'Amp', look = 'brit' }) {

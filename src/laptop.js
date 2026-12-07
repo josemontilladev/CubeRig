@@ -739,6 +739,7 @@ function namPanel(slot) {
       <div class="lt-model-head"><b title="${esc(m.name)}">${esc(shortName(m))}</b><span>${esc(sub)}</span></div>
       ${facts.length ? `<p class="lt-facts">${esc(facts.join(' · '))}</p>` : ''}
       ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
+      ${slot === 'amp' ? cabWarn() : ''}
       ${lookChooser(slot, m)}
       <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">${icon('folder')}Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="${slot}">${icon('trash')}Quitar</button></div>
     </div>
@@ -755,6 +756,9 @@ function cabGraph() {
   return '<div class="irph">Cargando la curva…</div>';
 }
 
+// Gabinete antes del ampli (con los dos encendidos y cargados): casi siempre es un descuido y suena apagado.
+const cabFirst = () => S.cab && S.amp && S.p.cabOn && S.p.ampOn && S.order.indexOf('cab') < S.order.indexOf('amp');
+const cabWarn = () => (cabFirst() ? '<p class="lt-warn">El Cab va antes que el Amp: normalmente va después. <button type="button" class="link" data-fixorder>Ponerlo después</button></p>' : '');
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
@@ -763,7 +767,7 @@ function renderDetail() {
   if (NAM_SLOTS.includes(b.id)) ctl = namPanel(b.id);
   else if (b.id === 'cab') {
     ctl = S.cab
-      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabGraph()}</div>
+      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabWarn()}${cabGraph()}</div>
          <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">${icon('folder')}Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button>
          <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
@@ -782,6 +786,7 @@ function renderDetail() {
     for (const [k, l] of [['bass', 'Graves'], ['mid', 'Medios'], ['treble', 'Agudos'], ['presence', 'Presencia']]) add(k, l, { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
   }
+  d.querySelector('[data-fixorder]')?.addEventListener('click', () => { const o = S.order.filter((x) => x !== 'cab'); o.splice(o.indexOf('amp') + 1, 0, 'cab'); setOrder(o); renderDetail(); });
   d.querySelectorAll('[data-onoff]').forEach((x) => x.addEventListener('click', () => toggle(x.dataset.onoff)));
   d.querySelectorAll('[data-lib]').forEach((x) => x.addEventListener('click', () => openLibMenu(x)));
   d.querySelectorAll('[data-store]').forEach((x) => x.addEventListener('click', () => openStore(x.dataset.store)));

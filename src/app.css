@@ -236,6 +236,8 @@ body.mode-laptop .lt-bar { display: flex; }
 .lt-model-head b { display: block; font: 600 19px/1.2 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lt-model-head span { color: var(--dim); font-size: 12.5px; }
 .lt-warn { margin: 0; color: var(--warn); font-size: 12.5px; }
+.lt-warn .link { background: none; border: 0; padding: 0; margin-left: 4px; color: inherit; font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.knob .arc { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--kc, var(--accent)) 55%, transparent)); }
 .lt-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 /* Barras de desplazamiento discretas */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

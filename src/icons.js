@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────
 // Iconos de CubeRig: dibujo propio, de línea, monocromos (heredan el color del texto).
-// Rejilla de 24 × 24, trazo 1,75, puntas redondas. Todo icono de la app sale de aquí.
+// Rejilla de 24 × 24, trazo 1,5, puntas redondas. Todo icono de la app sale de aquí.
 // ─────────────────────────────────────────────────────────────────────────
 const P = {
   // Bloques de la cadena
@@ -44,6 +44,6 @@ const P = {
 };
 /** SVG de un icono. `cls` se añade a la clase «ic». */
 export function icon(name, cls = '') {
-  return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
+  return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 }
 export const ICONS = Object.keys(P);

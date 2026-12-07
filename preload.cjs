@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('cuberigEngine', {
   importFiles: (files) => ipcRenderer.invoke('lib:import', [...files].map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
   // Carpeta de sonidos (Documentos/CubeRig/Sonidos) en el explorador.
   openSounds: () => ipcRenderer.invoke('sounds:open'),
+  // Registro de la pedalera (logs/pedal.log).
+  log: (line) => ipcRenderer.send('log:pedal', String(line).slice(0, 500)),
   libGet: (kind, key) => ipcRenderer.invoke('lib:get', { kind, key }),
   libHas: (kind, key) => ipcRenderer.invoke('lib:has', { kind, key }),
   loadKey: (kind, slot, key, name, preload) => ipcRenderer.send('engine:loadKey', { kind, slot, key, name, preload }),

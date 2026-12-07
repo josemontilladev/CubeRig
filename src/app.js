@@ -341,6 +341,7 @@ function paintStatus() {
 let toastT = 0;
 function toast(msg, err = false) { const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', err); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200); }
 
+let presetsRead = false;   // ya se leyeron los presets de la pedalera en esta sesión
 async function connectAndRead() {
   $('#btn-connect').disabled = true;
   try {
@@ -350,6 +351,7 @@ async function connectAndRead() {
     backupPresets(raw);
     S.saved = raw.map(decodePreset);
     S.presets = raw.map(decodePreset);
+    presetsRead = true;
     renderAll();
     toast('Pedalera conectada: presets leídos');
     // En modo portátil no se leen las IR de la pedalera (≈50 s de tráfico que retrasaría los footswitches); se leen al pasar a modo pedalera.
@@ -421,8 +423,15 @@ $('#btn-library').innerHTML = icon('library');
 $('#btn-t3k-ir').addEventListener('click', () => { const u = 'https://www.tone3000.com/search?gear=ir'; const E = window.cuberigEngine; if (E?.openStore) E.openStore(u); else window.open(u); });
 $('#btn-library').addEventListener('click', () => window.dispatchEvent(new CustomEvent('cuberig:libpanel')));
 
+let wasConnected = false;
 dev.onDevice((e) => {
-  if (e.type === 'state') { paintStatus(); if (S.sel === 'cab') renderDetail(); }
+  if (e.type === 'state') {
+    paintStatus(); if (S.sel === 'cab') renderDetail();
+    if (wasConnected && !dev.state.connected) toast((dev.state.error || 'La pedalera se desconectó') + ' · reintentando sola…', true);
+    wasConnected = dev.state.connected;
+  }
+  if (e.type === 'reconnected') toast('Pedalera reconectada');
+  if (e.type === 'log') window.cuberigEngine?.log?.(e.msg);
   if (e.type === 'error') toast(e.message, true);
 });
 
@@ -479,7 +488,9 @@ dev.onDevice((e) => {
 });
 initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
-connectAndRead();
+// Al abrir se conecta; si la pedalera no está, se sigue buscando sola (y al volver se leen sus presets).
+connectAndRead().finally(() => dev.autoConnect());
+dev.onDevice((e) => { if (e.type === 'reconnected' && !presetsRead) connectAndRead(); });
 // Desplegables con el estilo de la app (en las dos vistas y en los paneles).
 initSelects();
 

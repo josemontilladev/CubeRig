@@ -275,6 +275,12 @@ ipcMain.on('engine:loadKey', (_e, { kind, slot, key, name, preload }) => {
 // y cada 30 min sin molestar, descarga sola y avisa en la cabecera para reiniciar. ──
 const UPD_FEED = 'https://github.com/josemontilladev/CubeRig/releases/latest/download';
 let au = null, upd = { state: 'idle' }, updBusy = null;
+// Registro de la pedalera: conexiones, caídas, fallos de lectura (para saber por qué se desconecta).
+ipcMain.on('log:pedal', (_e, line) => {
+  try { const d = path.join(app.getPath('userData'), 'logs'); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'pedal.log');
+    try { if (fs.statSync(f).size > 512 * 1024) fs.renameSync(f, f + '.1'); } catch (_) {}
+    fs.appendFileSync(f, `${new Date().toISOString()} ${String(line).slice(0, 500)}` + NL); } catch (_) {}
+});
 function updLog(msg) {
   try { const d = path.join(app.getPath('userData'), 'logs'); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'updater.log');
     try { if (fs.statSync(f).size > 256 * 1024) fs.renameSync(f, f + '.1'); } catch (_) {}

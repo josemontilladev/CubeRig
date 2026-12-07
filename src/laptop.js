@@ -875,6 +875,8 @@ function initScenes() {
   // Footswitches de la pedalera → escenas (modo portátil). Doble pisada en B → cambia de modo (en los dos modos).
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);
+    // Aquello no era una pisada sino un preset de la pedalera cargándose: se vuelve a la escena de antes.
+    if (e.type === 'footswitch-revert') { dbl.at = 0; if (S.mode === 'laptop' && fsPrev != null && fsPrev !== S.sc.active) setScene(fsPrev, 'click'); fsPrev = null; }
     if (e.type === 'state') { watchFs(); if (S.mode === 'laptop') paintScenes(); }
     if (e.type === 'presetmode') {
       if (S.mode === 'laptop') paintScenes();
@@ -911,6 +913,7 @@ const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'lap
 // se deshace. En la pedalera, B se enciende y se apaga, así que su sección queda como estaba.
 const DOUBLE_MS = 500;
 const dbl = { at: 0, before: null };
+let fsPrev = null;   // escena antes de la última pisada (por si hay que deshacerla)
 function onFootswitch(e) {
   const now = performance.now();
   if (e.fs === 'B') {
@@ -924,7 +927,7 @@ function onFootswitch(e) {
     }
     dbl.at = now; dbl.before = S.mode === 'laptop' ? S.sc.active : null;
   }
-  if (S.mode === 'laptop') { footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
+  if (S.mode === 'laptop') { fsPrev = S.sc.active; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
 }
 
 export function setMode(mode) {

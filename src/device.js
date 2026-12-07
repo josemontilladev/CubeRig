@@ -62,7 +62,11 @@ export async function connect() {
   try {
     if (!access) {
       access = await navigator.requestMIDIAccess({ sysex: true });
-      access.onstatechange = () => { if (state.connected && (!out || out.state !== 'connected')) { disconnect('La pedalera se desconectó'); } };
+      access.onstatechange = (e) => {
+        if (state.connected && (!out || out.state !== 'connected')) { disconnect('La pedalera se desconectó del USB'); return; }
+        // Un puerto volvió: si se estaba esperando a la pedalera, se prueba ya.
+        if (!state.connected && wanted && e?.port?.state === 'connected') kick?.();
+      };
       for (let t = 0; t < 6 && access.outputs.size === 0; t++) await sleep(400);
     }
   } catch (err) { state.error = 'Este equipo no deja usar MIDI con SysEx'; emit({ type: 'state' }); return false; }
@@ -79,7 +83,8 @@ export async function connect() {
       const r = await request(identify(), 0x11, 1200);
       if (r && r.cmd === 0x11) {
         state.name = String.fromCharCode(...r.payload.slice(0, 16).filter((c) => c >= 32 && c < 127)).trim() || 'Cube Baby';
-        state.port = o.name; state.connected = true; state.demo = false;
+        state.port = o.name; state.connected = true; state.demo = false; wanted = true;
+        log('conectada: ' + state.name + ' por ' + o.name);
         try { await request(status(), 0x12, 800); } catch (_) {}
         emit({ type: 'state' });
         return true;
@@ -96,8 +101,35 @@ export async function connect() {
 export function disconnect(reason = '') {
   try { if (inp) inp.onmidimessage = null; } catch (_) {}
   out = null; inp = null;
+  const was = state.connected;
   state.connected = false; state.demo = true; state.error = reason;
+  if (was) log('desconectada: ' + (reason || 'sin motivo'));
   emit({ type: 'state' });
+  if (was && wanted) reconnectLoop(reason);
+}
+
+/** Mantenerse conectado: si ahora no está (o se cae), se busca sola cada 2 s. */
+export function autoConnect() { wanted = true; if (!state.connected) reconnectLoop(''); }
+
+// Registro de lo que pasa con la pedalera (la app lo guarda en logs/pedal.log).
+export function log(msg) { emit({ type: 'log', msg }); }
+
+// Reconexión sola: si la pedalera se cae (cable, cuelgue, reinicio), se vuelve a buscar cada 2 s,
+// y al momento si Windows avisa de que su puerto volvió. Se para en cuanto responde.
+let wanted = false, reconnecting = false, kick = null;
+async function reconnectLoop(reason) {
+  if (reconnecting) return;
+  reconnecting = true; let tries = 0;
+  while (wanted && !state.connected) {
+    await new Promise((r) => { kick = r; setTimeout(r, tries ? 2000 : 800); });
+    kick = null; tries++;
+    if (state.connected) break;
+    let ok = false; try { ok = await connect(); } catch (_) {}
+    if (ok) { log('reconectada tras ' + tries + ' intento(s)'); emit({ type: 'reconnected', tries }); break; }
+    // Se mantiene el motivo real a la vista (más útil que «no se encontró»).
+    if (reason && tries < 4) { state.error = reason; emit({ type: 'state' }); }
+  }
+  reconnecting = false;
 }
 
 /** Lee los 3 presets (48 bytes). */
@@ -262,13 +294,19 @@ function setPresetMode(on) {
   if (fsWatch.presetMode === on) return;
   fsWatch.presetMode = on; emit({ type: 'presetmode', on });
 }
+// Latencia: en modo LIVE cada pisada se avisa en cuanto se lee (sin esperar al resto de la vuelta).
+// Si luego, en esa misma vuelta o la siguiente, se ve que era un preset cargándose, se avisa
+// «footswitch-revert» para deshacer el cambio, y desde ahí (modo PRESET) se espera a la vuelta entera.
+// Estabilidad: varias lecturas fallidas seguidas → se pregunta a la pedalera si sigue ahí; si no
+// contesta, se da por desconectada y se reintenta sola (ver reconnectLoop).
 async function fsLoop(gen) {
-  const last = {}; let sig = null, cycle = 0, loadAt = -9;
+  const last = {}; let sig = null, cycle = 0, loadAt = -9, failRow = 0, calmUntil = 0, lastFast = -9;
   while (fsWatch.running && gen === fsGen) {
     if (state.connected) {
       try {
         const c0 = performance.now();
         const changed = []; let presetLoad = false;
+        cycle++;
         for (const r of fsBigFails >= 3 ? FS_READS_SAFE : FS_READS) {
           if (!fsWatch.running || gen !== fsGen) break;
           let d;
@@ -276,7 +314,12 @@ async function fsLoop(gen) {
           catch (err) { if (r.len > 1) fsBigFails++; throw err; }
           for (const [k, off] of Object.entries(r.keys)) {
             const v = d[off];
-            if (k in last && v !== last[k]) changed.push({ type: 'footswitch', fs: k, on: v !== 0 });
+            if (k in last && v !== last[k]) {
+              const e = { type: 'footswitch', fs: k, on: v !== 0 };
+              // Camino rápido (LIVE): se avisa ya.
+              if (!fsWatch.presetMode && cycle - loadAt > 1) { emit(e); e.sent = true; lastFast = cycle; }
+              changed.push(e);
+            }
             last[k] = v;
           }
           if (r.preset) {
@@ -285,24 +328,46 @@ async function fsLoop(gen) {
             sig = now;
           }
         }
+        failRow = 0;
         // Las tres secciones apagadas a la vez = bypass del preset (repisar el mismo footswitch en modo PRESET).
         const allOff = changed.length >= 2 && ['A', 'B', 'C'].every((k) => last[k] === 0);
-        cycle++; if (presetLoad) loadAt = cycle;
+        if (presetLoad) loadAt = cycle;
         // La pisada puede caer entre las dos lecturas: el preset se ve en una vuelta y la sección en la siguiente.
         if (cycle - loadAt <= 1 || allOff) {
           // Una pisada en LIVE nunca cambia ganancia ni tablas; si cambian junto con una sección, es un preset.
           // Girar GAIN o TYPE también las cambia, pero sin tocar las secciones: eso no dice nada del modo.
-          if (changed.length || allOff) setPresetMode(true);
+          if (changed.length || allOff || cycle - lastFast <= 1) {
+            if (cycle - lastFast <= 1) { emit({ type: 'footswitch-revert' }); lastFast = -9; }
+            setPresetMode(true);
+          }
         } else {
           if (changed.length === 1) setPresetMode(false);
-          for (const e of changed) emit(e);
+          for (const e of changed) if (!e.sent) emit(e);
         }
         fsWatch.polls++; fsWatch.last = { ...last };
         fsWatch.readMs = fsWatch.readMs ? fsWatch.readMs * 0.9 + (performance.now() - c0) * 0.1 : performance.now() - c0;
-      } catch (_) { fsWatch.fails++; for (const k in last) delete last[k]; fsWatch.last = null; await sleep(700); }
-    } else { for (const k in last) delete last[k]; fsWatch.last = null; }
+      } catch (err) {
+        fsWatch.fails++; failRow++; for (const k in last) delete last[k]; sig = null; fsWatch.last = null;
+        log('lectura de footswitches falló (' + failRow + ' seguidas): ' + err.message);
+        calmUntil = performance.now() + 30000;   // tras un fallo, 30 s con más respiro entre vueltas
+        if (failRow >= 4 && gen === fsGen) {
+          failRow = 0;
+          if (!await stillThere()) { disconnect('La pedalera no responde: desconecta su USB y vuelve a conectarlo'); }
+        } else await sleep(500);
+      }
+    } else { for (const k in last) delete last[k]; sig = null; fsWatch.last = null; }
     const p0 = performance.now();
-    await sleep(state.connected ? fsWatch.pause : 300);
+    await sleep(state.connected ? (performance.now() < calmUntil ? Math.max(fsWatch.pause, 60) : fsWatch.pause) : 300);
     fsWatch.cycleMs = fsWatch.readMs + (performance.now() - p0);
   }
+}
+// ¿Contesta todavía? (identificación, con una pausa antes para que se recupere).
+async function stillThere() {
+  await sleep(600);
+  for (let i = 0; i < 2; i++) {
+    try { const r = await exclusive(() => request(identify(), 0x11, 1200), true); if (r && r.cmd === 0x11) { log('la pedalera sigue respondiendo'); return true; } } catch (_) {}
+    await sleep(500);
+  }
+  log('la pedalera no contesta a la identificación');
+  return false;
 }

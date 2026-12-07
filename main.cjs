@@ -103,9 +103,46 @@ const STORE_URL = 'https://www.tone3000.com/';
 let storeWin = null;
 const dlDir = () => { const d = path.join(app.getPath('userData'), 'downloads'); fs.mkdirSync(d, { recursive: true }); return d; };
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+// Carpeta de sonidos a la vista: Documentos\CubeRig\Sonidos (Modelos NAM, IR, Paquetes).
+// No va en la carpeta de instalación: el instalador la reescribe en cada actualización.
+const soundsDir = (sub = '') => { const d = path.join(app.getPath('documents'), 'CubeRig', 'Sonidos', sub); fs.mkdirSync(d, { recursive: true }); return d; };
+const SUB = { '.nam': 'Modelos NAM', '.wav': 'IR', '.zip': 'Paquetes' };
+// Guarda una copia ordenada (o la mueve, si viene de Descargas). Si ya está igual, no la repite.
+function archive(file, { pack = '', move = false } = {}) {
+  try {
+    const ext = path.extname(file).toLowerCase(); if (!SUB[ext]) return;
+    const dir = pack ? path.join(soundsDir(SUB[ext]), pack.replace(/[<>:"/\\|?*]/g, '_')) : soundsDir(SUB[ext]);
+    fs.mkdirSync(dir, { recursive: true });
+    const base = path.basename(file, path.extname(file)), size = fs.statSync(file).size;
+    let dst = path.join(dir, base + ext);
+    for (let i = 2; fs.existsSync(dst); i++) {
+      if (fs.statSync(dst).size === size) { if (move) fs.rmSync(file, { force: true }); return; }
+      dst = path.join(dir, `${base} (${i})${ext}`);
+    }
+    if (move) { try { fs.renameSync(file, dst); } catch (_) { fs.copyFileSync(file, dst); fs.rmSync(file, { force: true }); } }
+    else fs.copyFileSync(file, dst);
+  } catch (_) {}
+}
+// Duración de un WAV leyendo su cabecera (para no tomar por IR cualquier audio).
+function wavSeconds(file) {
+  try {
+    const fd = fs.openSync(file, 'r'), b = Buffer.alloc(4096); fs.readSync(fd, b, 0, 4096, 0); fs.closeSync(fd);
+    if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') return Infinity;
+    let o = 12, rate = 0, block = 0;
+    while (o + 8 <= b.length) {
+      const id = b.toString('ascii', o, o + 4), n = b.readUInt32LE(o + 4);
+      if (id === 'fmt ') { rate = b.readUInt32LE(o + 12); block = b.readUInt16LE(o + 20); }
+      if (id === 'data') return rate && block ? n / (rate * block) : Infinity;
+      o += 8 + n + (n & 1);
+    }
+  } catch (_) {}
+  return Infinity;
+}
+const IR_MAX_S = 1.5;
 // Un archivo descargado: .nam → biblioteca; .wav → la ventana lo prepara como IR; .zip → se abre y se repite.
-async function importDownload(file, shownName) {
+async function importDownload(file, shownName, pack = '') {
   const ext = path.extname(file).toLowerCase(), name = shownName || path.basename(file, ext);
+  if (ext === '.nam' || ext === '.wav') archive(file, { pack });
   if (ext === '.nam') {
     const key = libPutData('nam', fs.readFileSync(file, 'utf8'), name);
     toWin({ ev: 'store', kind: 'nam', ok: !!key, key, name, gearType: libIndex().find((x) => x.key === key)?.gearType || '' });
@@ -119,10 +156,10 @@ async function importDownload(file, shownName) {
     const tar = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe');
     const ok = await new Promise((res) => execFile(tar, ['-xf', file, '-C', out], { windowsHide: true }, (err) => res(!err)));
     if (!ok) await new Promise((res) => execFile('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', file, out], { windowsHide: true }, () => res()));
-    const files = walk(out).filter((f) => /\.(nam|wav)$/i.test(f));
+    const files = walk(out).filter((f) => /\.nam$/i.test(f) || (/\.wav$/i.test(f) && wavSeconds(f) <= IR_MAX_S));
     if (!files.length) { toWin({ ev: 'store', kind: 'zip', ok: false, name, message: 'El ZIP no trae modelos .nam ni IR .wav' }); return; }
     toWin({ ev: 'store', kind: 'zipdone', name, count: files.length });
-    for (const f of files) await importDownload(f);
+    for (const f of files) await importDownload(f, '', name);
   } else toWin({ ev: 'store', kind: 'other', ok: false, name, message: 'CubeRig solo usa modelos .nam e IR .wav' });
 }
 function openStore(url) {
@@ -134,7 +171,7 @@ function openStore(url) {
       const f = path.join(dlDir(), item.getFilename().replace(/[<>:"/\|?*]/g, '_'));
       item.setSavePath(f);
       toWin({ ev: 'store', kind: 'start', name: item.getFilename() });
-      item.once('done', (_ev, st) => { if (st === 'completed') importDownload(f).catch((err) => toWin({ ev: 'store', ok: false, name: item.getFilename(), message: err.message })); else toWin({ ev: 'store', ok: false, name: item.getFilename(), message: 'Descarga cancelada' }); });
+      item.once('done', (_ev, st) => { if (st === 'completed') importDownload(f).then(() => { if (/\.zip$/i.test(f)) archive(f); }).catch((err) => toWin({ ev: 'store', ok: false, name: item.getFilename(), message: err.message })); else toWin({ ev: 'store', ok: false, name: item.getFilename(), message: 'Descarga cancelada' }); });
     });
   }
   storeWin = new BrowserWindow({ width: 1200, height: 820, minWidth: 760, minHeight: 520, parent: mainWin || undefined, title: 'TONE3000 · CubeRig', backgroundColor: '#0b0b0c', autoHideMenuBar: true,
@@ -169,16 +206,25 @@ function watchDownloads() {
         // Tamaño igual en dos lecturas seguidas: la descarga terminó.
         if (sig !== last && tries < 40) { seenDl.set(f, { t: setTimeout(() => check(sig, tries + 1), 700) }); return; }
         seenDl.set(f, { done: sig });
-        // Los .wav sueltos en Descargas pueden ser de cualquier cosa: solo se toman si parecen IR (pequeños).
-        if (/\.wav$/i.test(f) && st.size > 2e6) return;
-        (/\.zip$/i.test(f) ? zipHasTones(f) : Promise.resolve(true)).then((ok) => ok && importPaths([f]).then(() => { if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) mainWin.flashFrame(true); })).catch(() => {});
+        // Los .wav sueltos en Descargas pueden ser de cualquier cosa: solo se toman si duran como una IR.
+        if (/\.wav$/i.test(f) && wavSeconds(f) > IR_MAX_S) return;
+        (/\.zip$/i.test(f) ? zipHasTones(f) : Promise.resolve(true)).then((ok) => ok && importPaths([f], { move: true }).then(() => { if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) mainWin.flashFrame(true); })).catch(() => {});
       };
       seenDl.set(f, { t: setTimeout(() => check('', 0), 700) });
     });
   } catch (_) { dlWatcher = null; }
+  // Al abrir: lo que ya estaba en Descargas de antes (modelos .nam y ZIP con sonidos; los .wav sueltos
+  // viejos no, porque podrían ser cualquier audio).
+  setTimeout(async () => {
+    let names = []; try { names = fs.readdirSync(dir).filter((n) => /\.(nam|zip)$/i.test(n)); } catch (_) {}
+    const found = [];
+    for (const n of names) { const f = path.join(dir, n); if (/\.nam$/i.test(n) || await zipHasTones(f)) found.push(f); }
+    if (found.length) await importPaths(found, { move: true });
+  }, 4000);
 }
 app.on('will-quit', () => { try { dlWatcher?.close(); } catch (_) {} });
-async function importPaths(files) {
+// move: el original sale de donde estaba (Descargas) y queda solo en la carpeta de sonidos.
+async function importPaths(files, { move = false } = {}) {
   for (const p of (Array.isArray(files) ? files : []).slice(0, 50)) {
     const src = path.resolve(String(p || '')), ext = path.extname(src).toLowerCase();
     if (!['.nam', '.wav', '.zip'].includes(ext) || !fs.existsSync(src)) continue;
@@ -187,17 +233,29 @@ async function importPaths(files) {
     toWin({ ev: 'store', kind: 'start', name: path.basename(src) });
     // El nombre que se ve es el del archivo original, sin el prefijo de la copia.
     const shown = path.join(path.dirname(dst), path.basename(src));
-    try { if (ext === '.zip') await importDownload(dst, path.basename(src, ext)); else { fs.renameSync(dst, shown); await importDownload(shown); } }
-    catch (err) { toWin({ ev: 'store', ok: false, name: path.basename(src), message: err.message }); }
+    try {
+      if (ext === '.zip') { await importDownload(dst, path.basename(src, ext)); archive(src, { move }); }
+      else { fs.renameSync(dst, shown); await importDownload(shown); if (move) fs.rmSync(src, { force: true }); }
+    } catch (err) { toWin({ ev: 'store', ok: false, name: path.basename(src), message: err.message }); }
   }
   return true;
 }
-// ¿Trae el ZIP algún .nam o .wav? (para no abrir cualquier ZIP que caiga en Descargas)
+// ¿Trae el ZIP algún .nam o una IR? (para no abrir cualquier ZIP que caiga en Descargas).
+// Un ZIP de pistas también trae .wav, pero grandes: una IR pesa poco (menos de 1 MB).
 function zipHasTones(file) {
   const { execFile } = require('child_process');
   const tar = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe');
-  return new Promise((res) => execFile(tar, ['-tf', file], { windowsHide: true, maxBuffer: 8e6 }, (err, out) => res(!err && /\.(nam|wav)\s*$/im.test(String(out)))));
+  return new Promise((res) => execFile(tar, ['-tvf', file], { windowsHide: true, maxBuffer: 16e6 }, (err, out) => {
+    if (err) { res(false); return; }
+    res(String(out).split(/\r?\n/).some((l) => {
+      if (/\.nam\s*$/i.test(l)) return true;
+      if (!/\.wav\s*$/i.test(l)) return false;
+      const size = +(l.trim().split(/\s+/)[4] || Infinity);
+      return size < 1e6;
+    }));
+  }));
 }
+ipcMain.handle('sounds:open', () => shell.openPath(soundsDir()));
 ipcMain.on('store:open', (_e, url) => openStore(typeof url === 'string' && url.startsWith(STORE_URL) ? url : undefined));
 // La ventana pide los bytes de un .wav descargado (solo de la carpeta de descargas).
 ipcMain.handle('store:readWav', (_e, file) => { const f = path.resolve(String(file)); if (!f.startsWith(dlDir() + path.sep) || !/\.wav$/i.test(f)) return null; try { return fs.readFileSync(f); } catch (_) { return null; } });

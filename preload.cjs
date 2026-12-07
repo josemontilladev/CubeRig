@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('cuberigEngine', {
   onStoreWav: (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on('store:wav', h); return () => ipcRenderer.removeListener('store:wav', h); },
   // Archivos soltados (ZIP o varios): se pasan por su ruta y entran en la biblioteca.
   importFiles: (files) => ipcRenderer.invoke('lib:import', [...files].map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  // Carpeta de sonidos (Documentos/CubeRig/Sonidos) en el explorador.
+  openSounds: () => ipcRenderer.invoke('sounds:open'),
   libGet: (kind, key) => ipcRenderer.invoke('lib:get', { kind, key }),
   libHas: (kind, key) => ipcRenderer.invoke('lib:has', { kind, key }),
   loadKey: (kind, slot, key, name, preload) => ipcRenderer.send('engine:loadKey', { kind, slot, key, name, preload }),

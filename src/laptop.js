@@ -586,8 +586,8 @@ function paintLib() {
       ${icon(x.kind === 'ir' ? 'cab' : libGroup(x) === 'amp' ? 'amp' : 'stomp')}<div class="lp-txt"><b>${esc(shortName({ name: x.name }))}</b><small>${esc(sub)}</small></div>
       <button type="button" class="lp-del" data-lp-del title="Quitar de la biblioteca" aria-label="Quitar de la biblioteca">${icon('trash')}</button>${act}</div>`;
   };
-  const empty = LIB.loading ? 'Cargando…' : q ? 'Nada coincide con la búsqueda.' : LIB.tab === 'ir' ? 'Aún no hay IR. Descárgalas desde TONE3000 con el botón de arriba.' : 'Aún no hay modelos. Descárgalos desde TONE3000 con el botón de arriba.';
-  p.innerHTML = `<div class="rp-head">${icon('library')}<b>Biblioteca</b><button type="button" class="btn btn-text btn-t3k lp-store" data-lp-store title="Descargar más en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000"></button><button type="button" class="rp-x" data-lp-close aria-label="Cerrar">${icon('close')}</button></div>
+  const empty = LIB.loading ? 'Cargando…' : q ? 'Nada coincide con la búsqueda.' : LIB.tab === 'ir' ? 'Aún no hay IR. Descárgalas desde TONE3000 con el botón de arriba, o con tu navegador: lo que llegue a Descargas entra solo.' : 'Aún no hay modelos. Descárgalos desde TONE3000 con el botón de arriba, o con tu navegador: lo que llegue a Descargas entra solo.';
+  p.innerHTML = `<div class="rp-head">${icon('library')}<b>Biblioteca</b><button type="button" class="btn btn-text btn-t3k lp-store" data-lp-store title="Descargar más en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000"></button><button type="button" class="rp-icon" data-lp-folder title="Abrir la carpeta de sonidos (Documentos › CubeRig › Sonidos)" aria-label="Abrir la carpeta de sonidos">${icon('folder')}</button><button type="button" class="rp-x" data-lp-close aria-label="Cerrar">${icon('close')}</button></div>
     ${tabs}
     <input type="search" class="lp-search" placeholder="Buscar en la biblioteca" value="${esc(LIB.q)}" aria-label="Buscar en la biblioteca">
     <div class="lp-list">${rows.length ? rows.map(row).join('') : `<p class="lp-empty">${empty}</p>`}</div>
@@ -617,6 +617,7 @@ function initLib() {
   p.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-lp-close]')) { openLib(false); return; }
+    if (t.closest('[data-lp-folder]')) { E?.openSounds?.(); return; }
     if (t.closest('[data-lp-store]')) { openStore(S.mode === 'laptop' ? (LIB.tab === 'ir' ? 'ir' : LIB.tab === 'amp' ? 'amp' : 'pedal') : 'ir'); return; }
     const tab = t.closest('[data-lp-tab]'); if (tab) { LIB.tab = tab.dataset.lpTab; paintLib(); return; }
     const r = t.closest('.lp-row'); if (!r) return;

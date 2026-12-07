@@ -1017,9 +1017,9 @@ export function importDropped(files) {
 // (solo hace falta ver la doble pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
 const FS_PAUSE_PEDAL = 30;
 const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
-// Doble pisada en B (menos de medio segundo) → cambia de modo. La primera pisada ya cambió de escena:
+// Doble pisada rápida en B (menos de 0,7 s) → cambia de modo. La primera pisada ya cambió de escena:
 // se deshace. En la pedalera, B se enciende y se apaga, así que su sección queda como estaba.
-const DOUBLE_MS = 500;
+const DOUBLE_MS = 700;   // con el pie, dos pisadas «seguidas» tardan entre 0,3 y 0,7 s
 const dbl = { at: 0, before: null };
 let fsPrev = null;   // escena antes de la última pisada (por si hay que deshacerla)
 function onFootswitch(e) {

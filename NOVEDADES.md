@@ -1,2 +1,2 @@
-- Modo portátil: el banco se ve de un vistazo. Pestaña grande con su número y un punto por banco, un color propio para cada banco y un aviso grande al cambiar («Banco 2»).
-- Toca la pestaña del banco para pasar al siguiente.
+- Cambiar entre modo pedalera y portátil con el pie es más fácil: pisa B dos veces rápido (ahora vale hasta 0,7 s entre pisadas).
+- Sin pedalera, el aviso sugiere revisar que esté encendida y el cable USB.

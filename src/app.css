@@ -717,3 +717,44 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .irbtns .btn-text[data-ir="clear"]:hover { color: #ffb4ae; background: rgba(255, 107, 98, .08); }
 .tip { position: fixed; z-index: 60; max-width: 280px; padding: 6px 10px; border-radius: 8px; background: #26262a; border: 1px solid var(--line2); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.4; pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; }
 .tip.show { opacity: 1; transform: none; }
+
+/* ── Acabado moderno (como LivePads): botones en píldora, menús redondeados ──
+   Va al final y manda sobre lo anterior: solo cambia formas y movimiento. */
+:is(.btn, .csel, .bank-nav, .modes, .lp-search) { border-radius: 999px; }
+:is(.irsel, .irsave-row, .lt-field) .csel { border-radius: 999px; padding: 0 12px 0 14px; }
+:is(.mode, .bank-nav button, .lp-tabs button, .chip, .models .chip, .look-auto) { border-radius: 999px; }
+.btn { padding: 0 18px; }
+:is(.btn-icon, .rp-x, .rp-icon, .dl-x, .lp-add, .lp-del, .look-sw) { border-radius: 50%; }
+.look-sw i { border-radius: 50%; }
+.lp-tabs { border-radius: 999px; }
+.seg { border-radius: 999px; }
+.menu, .cs-pop { border-radius: 14px; padding: 6px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+:is(.menu button, .cs-opt) { border-radius: 9px; }
+.dlg { border-radius: 18px; }
+:is(.dl-card, .remote-panel) { border-radius: 16px; }
+.lp-row { border-radius: 12px; }
+.irpanel, .lt-drop { border-radius: 14px; }
+.irsave-row .btn { padding: 0 18px; }
+.preset.scene .fs-key { border-radius: 7px; }
+
+/* Ventanas emergentes: entran con un pequeño crecimiento desde el botón. */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes pop-in-up { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }
+.cs-pop.in { animation: pop-in .16s cubic-bezier(.2, .9, .3, 1.15); transform-origin: top center; }
+.cs-pop.in.up { animation-name: pop-in-up; transform-origin: bottom center; }
+.menu:not([hidden]) { animation: pop-in .16s cubic-bezier(.2, .9, .3, 1.15); transform-origin: top right; }
+
+/* Desplegables: un solo resalte que se desliza de opción en opción. */
+.cs-pop { position: fixed; }
+.cs-list { position: relative; z-index: 1; }
+.cs-glide { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); opacity: 0; pointer-events: none; transition: transform .2s cubic-bezier(.2, .9, .3, 1.1), height .2s, opacity .12s; }
+.cs-glide.snap { transition: opacity .12s; }
+.cs-pop .cs-opt.hi { background: transparent; }
+
+/* Selectores segmentados: la pastilla de la opción elegida se desliza con rebote leve. */
+.has-knob { position: relative; isolation: isolate; }
+.seg-knob { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 999px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); opacity: 0; pointer-events: none; transition: transform .32s cubic-bezier(.3, 1.35, .5, 1), width .32s cubic-bezier(.3, 1.35, .5, 1), opacity .15s; }
+.seg-knob.snap { transition: opacity .15s; }
+.has-knob > .on { background: transparent !important; box-shadow: none !important; }
+.has-knob > button { position: relative; transition: color .2s; }
+@media (prefers-reduced-motion: reduce) { .cs-pop.in, .menu:not([hidden]) { animation: none; } }

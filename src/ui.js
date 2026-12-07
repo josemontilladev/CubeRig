@@ -35,7 +35,8 @@ export function confirmDialog({ icon = 'alert', title, text = '', ok = 'Aceptar'
 // siendo el que manda: el botón de encima abre una lista propia y al elegir se cambia su valor
 // y se lanza «change», así el resto del código no cambia. Se aplica solo a los que van apareciendo.
 // ─────────────────────────────────────────────────────────────────────────
-const CS = { pop: null, sel: null, btn: null, idx: -1 };
+const CS = { pop: null, list: null, glide: null, sel: null, btn: null, idx: -1 };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const optLabel = (sel) => sel.options[sel.selectedIndex]?.textContent || '';
 function syncBtn(sel) {
   const b = sel.nextElementSibling; if (!b?.classList.contains('csel')) return;
@@ -60,7 +61,18 @@ function enhance(sel) {
 }
 function paintPop() {
   const sel = CS.sel; if (!sel) return;
-  CS.pop.innerHTML = [...sel.options].map((o, i) => `<div role="option" class="cs-opt${i === sel.selectedIndex ? ' on' : ''}${i === CS.idx ? ' hi' : ''}${o.disabled ? ' off' : ''}" data-i="${i}" aria-selected="${i === sel.selectedIndex}"><span>${esc(o.textContent)}</span>${i === sel.selectedIndex ? ic('check') : ''}</div>`).join('');
+  CS.list.innerHTML = [...sel.options].map((o, i) => `<div role="option" class="cs-opt${i === sel.selectedIndex ? ' on' : ''}${i === CS.idx ? ' hi' : ''}${o.disabled ? ' off' : ''}" data-i="${i}" aria-selected="${i === sel.selectedIndex}"><span>${esc(o.textContent)}</span>${i === sel.selectedIndex ? ic('check') : ''}</div>`).join('');
+  glideTo(CS.list.querySelector('.cs-opt.hi'));
+}
+// El resalte es una sola capa que se desliza bajo la opción señalada (como en LivePads).
+function glideTo(o, snap) {
+  const g = CS.glide; if (!g) return;
+  if (!o) { g.style.opacity = '0'; return; }
+  const first = g.style.opacity !== '1';
+  if (first || snap || reduced()) g.classList.add('snap'); else g.classList.remove('snap');
+  g.style.transform = `translateY(${o.offsetTop}px)`; g.style.height = o.offsetHeight + 'px';
+  g.style.opacity = '1';
+  if (first) { void g.offsetWidth; g.classList.remove('snap'); }
 }
 function place() {
   const r = CS.btn.getBoundingClientRect(), p = CS.pop;
@@ -77,13 +89,17 @@ function openSel(sel, btn) {
   if (sel.disabled) return;
   if (!CS.pop) {
     CS.pop = document.createElement('div'); CS.pop.className = 'cs-pop'; CS.pop.setAttribute('role', 'listbox');
+    CS.pop.innerHTML = '<div class="cs-glide" aria-hidden="true"></div><div class="cs-list"></div>';
+    CS.glide = CS.pop.firstChild; CS.list = CS.pop.lastChild;
     document.body.append(CS.pop);
     CS.pop.addEventListener('pointerdown', (e) => e.stopPropagation());
     CS.pop.addEventListener('click', (e) => { const o = e.target.closest('.cs-opt'); if (o && !o.classList.contains('off')) choose(+o.dataset.i); });
-    CS.pop.addEventListener('mousemove', (e) => { const o = e.target.closest('.cs-opt'); if (o && +o.dataset.i !== CS.idx) { CS.idx = +o.dataset.i; CS.pop.querySelectorAll('.cs-opt').forEach((x) => x.classList.toggle('hi', +x.dataset.i === CS.idx)); } });
+    CS.pop.addEventListener('mousemove', (e) => { const o = e.target.closest('.cs-opt'); if (o && +o.dataset.i !== CS.idx && !o.classList.contains('off')) { CS.idx = +o.dataset.i; CS.pop.querySelectorAll('.cs-opt').forEach((x) => x.classList.toggle('hi', +x.dataset.i === CS.idx)); glideTo(o); } });
   }
   CS.sel = sel; CS.btn = btn; CS.idx = sel.selectedIndex;
-  syncBtn(sel); paintPop();
+  CS.glide.style.opacity = '0';
+  syncBtn(sel); CS.pop.hidden = false; paintPop();
+  CS.pop.classList.remove('in'); void CS.pop.offsetWidth; CS.pop.classList.add('in');
   CS.pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.classList.add('open');
   place();
   CS.pop.querySelector('.cs-opt.on')?.scrollIntoView({ block: 'nearest' });
@@ -106,7 +122,7 @@ function move(d) {
 }
 /** Activa los desplegables propios en toda la ventana (una vez). */
 export function initSelects() {
-  const scan = () => { document.querySelectorAll('select:not([data-cs])').forEach(enhance); document.querySelectorAll('select[data-cs]').forEach(syncBtn); document.querySelectorAll('input[type="range"]').forEach(rangeFill); if (CS.sel && !CS.sel.isConnected) closeSel(); };
+  const scan = () => { document.querySelectorAll('select:not([data-cs])').forEach(enhance); document.querySelectorAll('select[data-cs]').forEach(syncBtn); document.querySelectorAll('input[type="range"]').forEach(rangeFill); document.querySelectorAll(SEG).forEach(segKnob); if (CS.sel && !CS.sel.isConnected) closeSel(); };
   scan();
   document.addEventListener('input', (e) => { if (e.target.matches?.('input[type="range"]')) rangeFill(e.target); }, true);
   initTips();
@@ -156,4 +172,29 @@ function initTips() {
   document.addEventListener('keydown', hide, true);
   document.addEventListener('scroll', hide, true);
   window.addEventListener('blur', hide);
+}
+
+// Selectores segmentados (Pedalera / Portátil, vistas, pestañas de la biblioteca): una pastilla
+// se desliza hasta la opción elegida con un rebote leve, en vez de saltar de botón en botón.
+const SEG = '.modes, .lp-tabs';
+const segSeen = new WeakSet();
+function placeKnob(box, snap) {
+  const k = box.querySelector(':scope > .seg-knob'), on = box.querySelector(':scope > .on');
+  if (!k) return;
+  if (!on || !on.offsetWidth) { k.style.opacity = '0'; return; }
+  const first = k.style.opacity !== '1';
+  k.classList.toggle('snap', first || snap || reduced());
+  k.style.width = on.offsetWidth + 'px'; k.style.height = on.offsetHeight + 'px';
+  k.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+  k.style.opacity = '1';
+  if (first) { void k.offsetWidth; k.classList.remove('snap'); }
+}
+function segKnob(box) {
+  if (segSeen.has(box)) return; segSeen.add(box);
+  box.classList.add('has-knob');
+  const k = document.createElement('span'); k.className = 'seg-knob'; k.setAttribute('aria-hidden', 'true');
+  box.prepend(k);
+  new MutationObserver(() => placeKnob(box)).observe(box, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+  new ResizeObserver(() => placeKnob(box, true)).observe(box);
+  placeKnob(box, true);
 }

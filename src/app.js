@@ -502,8 +502,8 @@ initSelects();
   let st = { state: 'idle' }, manual = false;
   const paintUpd = (s) => {
     st = s || st;
-    if (st.state === 'downloading') { b.hidden = false; b.disabled = true; b.className = 'btn btn-update busy'; b.innerHTML = `${icon('download')}<span>Descargando ${st.percent ? st.percent + ' %' : '…'}</span>`; b.title = `Descargando CubeRig ${st.version || ''}`; }
-    else if (st.state === 'ready') { b.hidden = false; b.disabled = false; b.className = 'btn btn-update'; b.innerHTML = `${icon('refresh')}<span>Actualizar a ${st.version}</span>`; b.title = 'Reinicia CubeRig con la versión nueva'; }
+    if (st.state === 'downloading') { b.hidden = false; b.disabled = true; b.className = 'btn btn-update busy'; b.innerHTML = `${icon('download')}<span class="lbl">Descargando&nbsp;</span><span>${st.percent ? st.percent + ' %' : '…'}</span>`; b.title = `Descargando CubeRig ${st.version || ''}`; }
+    else if (st.state === 'ready') { b.hidden = false; b.disabled = false; b.className = 'btn btn-update'; b.innerHTML = `${icon('refresh')}<span>Actualizar</span><span class="lbl">&nbsp;a ${st.version}</span>`; b.title = 'Reinicia CubeRig con la versión nueva'; }
     else b.hidden = true;
     if (manual && st.state === 'latest') { toast(`Tienes la última versión (${st.current})`); manual = false; }
     if (manual && st.state === 'error') { toast(st.message || 'No se pudo comprobar', true); manual = false; }

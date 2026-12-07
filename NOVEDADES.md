@@ -1,2 +1,2 @@
-- Modo Pedalera: el panel de abajo tiene la misma altura con todos los efectos. El del gabinete ya no se estira ni encoge el tablero: sus controles van en dos columnas y la gráfica se adapta al hueco.
-- En pantallas pequeñas, si un panel no cabe, se desplaza en vez de cortarse.
+- El botón de actualización de la cabecera tiene la misma altura que los demás y ya no empuja el indicador LIVE/PRESET encima del botón del móvil. En pantallas estrechas muestra solo el porcentaje.
+- Modo Pedalera: el panel de abajo tiene la misma altura con todos los efectos; el del gabinete va en dos columnas y su gráfica se adapta al hueco.

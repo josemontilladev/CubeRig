@@ -931,3 +931,11 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 }
 #detail { height: clamp(220px, 31vh, 258px); overflow: auto; }
 #detail .detail-ctl { justify-content: safe center; }
+/* Botón de actualización: misma altura que los botones redondos de la cabecera, y el indicador
+   LIVE/PRESET no se encoge por debajo de su tamaño. En pantallas estrechas solo icono + porcentaje. */
+.btn-update { height: 38px; padding: 0 14px 0 12px; white-space: nowrap; }
+.top-actions { align-items: center; }
+.fs-wrap { flex: none; }
+.status { min-width: 0; }
+@media (max-width: 1240px) { .btn-update .lbl { display: none; } .btn-update { padding: 0 12px; } }
+.status > .dot, .status-chev { flex: none; }

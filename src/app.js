@@ -182,13 +182,18 @@ async function loadLibIrs() {
   try { S.libIrs = (await E.libList()).filter((x) => x.kind === 'ir'); } catch (_) { S.libIrs = []; }
   if (S.sel === 'cab') renderDetail();
 }
-async function useLibIr(key) {
+async function useLibIr(key, autoSend = false) {
   const it = S.libIrs?.find((x) => x.key === key); if (!it) return;
   try {
     const b64 = await window.cuberigEngine.libGet('ir', key); if (!b64) throw new Error('no está en la biblioteca');
     const wav = { samples: base64ToFloats(b64), rate: 48000, bits: 32, channels: 1 };
     S.ir = { name: it.name || 'IR de la biblioteca', wav, mode: 'auto', distance: 50, onPedal: false, sending: null, prep: prepareIr(wav) };
     renderDetail(); paintChain();
+    // Recién descargada de TONE3000: suena ya en la pedalera (solo prueba, no guarda nada).
+    if (autoSend && dev.state.connected && !S.irSave) {
+      if (!cabsBusy) { sendIr(); return; }
+      S.sendAfterRead = true; toast(`IR «${shortName(S.ir.name)}» lista: sonará en la pedalera en cuanto termine de leer sus IR`); return;
+    }
     toast(`IR «${shortName(S.ir.name)}» lista` + (dev.state.connected ? ': pruébala o guárdala en la pedalera' : ''));
   } catch (err) { toast('No se pudo abrir la IR: ' + err.message, true); }
 }
@@ -221,7 +226,7 @@ function irPanelHtml() {
   return `<div class="irpanel">
     <div class="irpanel-main">
       <div class="irpanel-head"><div><b title="${esc(ir.name)}">${esc(shortName(ir.name))}</b><span>${esc(src)}</span></div>
-        <span class="irtag${ir.onPedal ? ' on' : ''}">${ir.onPedal ? 'Sonando en la pedalera' : 'Sin enviar'}</span></div>
+        <span class="irtag${ir.onPedal ? ' on' : ''}">${ir.onPedal ? 'Sonando en la pedalera' : 'Sin probar'}</span></div>
       ${irGraph(p.samples)}
       <div class="irstats"><span>Conserva <b>${pct(p.kept)}</b> de la energía en 10,7 ms</span><span>${esc(fix)}</span></div>
     </div>
@@ -375,6 +380,7 @@ async function readCabs() {
     }
   } catch (err) { toast('No se pudieron leer las IR de la pedalera: ' + err.message, true); }
   S.cabLoading = null; cabsBusy = false; paintIrStat();
+  if (S.sendAfterRead) { S.sendAfterRead = false; if (S.ir && !S.ir.onPedal && dev.state.connected) sendIr(); }
   if (S.sel === 'cab') renderDetail();
 }
 function paintIrStat() {
@@ -408,10 +414,12 @@ $('#btn-factory').addEventListener('click', () => {
   renderAll(); toast('Presets de fábrica cargados (pulsa «Guardar en la pedalera» para dejarlos)');
 });
 $('#btn-ir').addEventListener('click', () => $('#ir-file').click());
-$('#btn-library').innerHTML = icon('folder');
+$('#btn-ir').innerHTML = `${icon('folder')}Importar IR`;
+$('#btn-factory').innerHTML = `${icon('undo')}Presets de fábrica`;
+$('#btn-library').innerHTML = icon('library');
 // Descargar IR de TONE3000 (siempre a mano en modo pedalera): al llegar, se abre en el panel del Cab.
 $('#btn-t3k-ir').addEventListener('click', () => { const u = 'https://www.tone3000.com/search?gear=ir'; const E = window.cuberigEngine; if (E?.openStore) E.openStore(u); else window.open(u); });
-$('#btn-library').addEventListener('click', () => toast('Mis presets: llega en el siguiente paso'));
+$('#btn-library').addEventListener('click', () => window.dispatchEvent(new CustomEvent('cuberig:libpanel')));
 
 dev.onDevice((e) => {
   if (e.type === 'state') { paintStatus(); if (S.sel === 'cab') renderDetail(); }
@@ -451,10 +459,14 @@ const paintViews = () => document.querySelectorAll('[data-view]').forEach((b) =>
 window.addEventListener('cuberig:view', () => { paintViews(); renderChain(); });
 document.body.classList.toggle('view-real', VIEW === 'real'); paintViews();
 // Una IR descargada de TONE3000 llega a la biblioteca: en modo pedalera se abre lista para probar o guardar.
-window.addEventListener('cuberig:lib', async (e) => {
+let libT = 0;
+window.addEventListener('cuberig:lib', (e) => {
   if (e.detail?.kind !== 'ir') return;
-  await loadLibIrs();
-  if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(e.detail.key); }
+  const key = e.detail.key; clearTimeout(libT);
+  libT = setTimeout(async () => {
+    await loadLibIrs();
+    if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(key, true); }
+  }, 350);
 });
 window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.

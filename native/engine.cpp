@@ -9,12 +9,12 @@
 //   {"cmd":"devices"}
 //   {"cmd":"start","in":"<nombre>","out":"<nombre>","period":64,"exclusive":false}
 //   {"cmd":"stop"}
-//   {"cmd":"nam","slot":"amp"|"pedal","name":"…","model":{…contenido del .nam…}}
+//   {"cmd":"nam","slot":"amp"|"pedal"|"pedal2"|"pedal3","name":"…","model":{…contenido del .nam…}}
 //        + "key":"…" lo guarda en el almacén (para escenas) y "preload":true lo carga sin ponerlo a sonar
-//   {"cmd":"nam_clear","slot":"amp"|"pedal"}
+//   {"cmd":"nam_clear","slot":"amp"|"pedal"|"pedal2"|"pedal3"}
 //   {"cmd":"ir","name":"…","rate":48000,"samples":"<base64 float32 LE>"}   (+ "key", "preload" igual)
 //   {"cmd":"ir_clear"}
-//   {"cmd":"use","pedal":"<key>|null","amp":"<key>|null","cab":"<key>|null"}   cambia al instante
+//   {"cmd":"use","pedal":"<key>|null","pedal2":…,"pedal3":…,"amp":"<key>|null","cab":"<key>|null"}   cambia al instante
 //   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
 //   {"cmd":"set", "<clave>": valor, …}      (ver Params)
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
@@ -135,11 +135,14 @@ struct NamSlot {
 // ── Parámetros (los toca el hilo de control; el de audio los lee) ────────────
 struct Params {
   std::atomic<float> inputDb{0}, gateDb{-62}, volumeDb{-6};
-  std::atomic<bool> gateOn{true}, pedalOn{true}, ampOn{true}, cabOn{true};
+  std::atomic<bool> gateOn{true}, ampOn{true}, cabOn{true};
+  std::atomic<bool> pedOn[3] = {true, true, true};          // «pedal», «pedal2», «pedal3»
   std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
-  std::atomic<float> pedalLevel{0}, ampLevel{0};   // ajuste fino del usuario por modelo (dB)
-  // Orden de la cadena: 4 bloques de 4 bits (0 pedal, 1 amp, 2 cab, 3 EQ), el primero en los bits bajos.
-  std::atomic<uint32_t> order{0x3210};
+  std::atomic<float> ampLevel{0};                  // ajuste fino del usuario por modelo (dB)
+  std::atomic<float> pedLevel[3] = {0.0f, 0.0f, 0.0f};
+  // Orden de la cadena: bloques de 4 bits (0 pedal, 1 amp, 2 cab, 3 EQ, 4 pedal2, 5 pedal3), el primero
+  // en los bits bajos; 0xF marca el final.
+  std::atomic<uint32_t> order{0xFFFF3210u};
   std::atomic<bool> eqDirty{true};
 };
 
@@ -156,7 +159,8 @@ struct Engine {
   bool running = false;
   Params p;
 
-  std::atomic<NamSlot*> pedal{nullptr}, amp{nullptr};
+  std::atomic<NamSlot*> amp{nullptr};
+  std::atomic<NamSlot*> ped[3] = {nullptr, nullptr, nullptr};
   std::atomic<Fir*> cab{nullptr};
   std::string cabName;
 
@@ -285,10 +289,12 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   Fir* fir = E.cab.load();
   const float cabT = (fir && E.p.cabOn.load()) ? 1.0f : 0.0f;
   const uint32_t order = E.p.order.load();
-  for (int k = 0; k < 4; k++) {
-    switch ((order >> (k * 4)) & 0xF) {
-      case 0: { NamSlot* ped = E.pedal.load();
-        if (ped && E.p.pedalOn.load()) { runNam(ped, cur, nxt, n, E.p.pedalLevel.load()); std::swap(cur, nxt); } break; }
+  for (int k = 0; k < 8; k++) {
+    const uint32_t id = (order >> (k * 4)) & 0xF;
+    if (id == 0xF) break;
+    switch (id) {
+      case 0: case 4: case 5: { const int pi = id == 0 ? 0 : (int)id - 3; NamSlot* ped = E.ped[pi].load();
+        if (ped && E.p.pedOn[pi].load()) { runNam(ped, cur, nxt, n, E.p.pedLevel[pi].load()); std::swap(cur, nxt); } break; }
       case 1: { NamSlot* am = E.amp.load();
         if (am && E.p.ampOn.load()) { runNam(am, cur, nxt, n, E.p.ampLevel.load()); std::swap(cur, nxt); } break; }
       case 2:
@@ -477,6 +483,12 @@ static void probeModel(nam::DSP* dsp, double& outDb, double& load) {
   outDb = rmsDb(out.data() + skip, out.size() - skip);
 }
 
+// Huecos de modelo NAM: «amp» y los tres pedales.
+static int pedIdx(const std::string& s) { return s == "pedal" ? 0 : s == "pedal2" ? 1 : s == "pedal3" ? 2 : -1; }
+static std::atomic<NamSlot*>& slotRef(const std::string& s) { const int i = pedIdx(s); return i >= 0 ? E.ped[i] : E.amp; }
+static bool inUse(NamSlot* t) { return E.amp.load() == t || E.ped[0].load() == t || E.ped[1].load() == t || E.ped[2].load() == t; }
+static void dropEverywhere(NamSlot* t) { if (E.amp.load() == t) E.amp = nullptr; for (auto& p : E.ped) if (p.load() == t) p = nullptr; }
+
 static void loadNam(const json& c) {
   std::string slot = c.value("slot", "amp"), name = c.value("name", "");
   try {
@@ -493,7 +505,7 @@ static void loadNam(const json& c) {
     probeModel(s->dsp.get(), outDb, load);
     const auto& sig = testSignal();
     double inDb = rmsDb(sig.data() + (size_t)(0.1 * SR), sig.size() - (size_t)(0.1 * SR));
-    double target = slot == "pedal" ? inDb : -20.0;
+    double target = pedIdx(slot) >= 0 ? inDb : -20.0;
     double trimDb = std::clamp(target - outDb, -36.0, 36.0);
     s->trim = (float)std::pow(10.0, trimDb / 20.0);
     int maxBlock = E.running ? (int)std::max(E.dev.playback.internalPeriodSizeInFrames, E.dev.capture.internalPeriodSizeInFrames) * 2 : 1024;
@@ -502,13 +514,14 @@ static void loadNam(const json& c) {
     // Clave en el almacén: la que mande la app (escenas) o una por bloque (carga simple de siempre).
     const std::string key = c.value("key", "_" + slot);
     const bool preload = c.value("preload", false);
-    auto& active = slot == "pedal" ? E.pedal : E.amp;
+    auto& active = slotRef(slot);
     NamSlot* fresh = s.get();
     auto it = gNam.find(key);
     if (it != gNam.end()) {            // misma clave: el nuevo sustituye al viejo
       NamSlot* oldp = it->second.get();
-      if (E.pedal.load() == oldp) E.pedal = (slot == "pedal" && !preload) ? fresh : nullptr;
-      if (E.amp.load() == oldp) E.amp = (slot == "amp" && !preload) ? fresh : nullptr;
+      // Los huecos que sonaban con el viejo pasan al nuevo (el mismo archivo puede estar en varios).
+      if (E.amp.load() == oldp) E.amp = fresh;
+      for (auto& p : E.ped) if (p.load() == oldp) p = fresh;
       retireLater(it->second.release());
       it->second = std::move(s);
     } else gNam[key] = std::move(s);
@@ -561,10 +574,10 @@ static void useScene(const json& c) {
     auto it = gNam.find(c[k].get<std::string>());
     if (it == gNam.end()) { missing.push_back(c[k]); return; }
     NamSlot* t = it->second.get();
-    if (active.load() != t && E.pedal.load() != t && E.amp.load() != t) t->dsp->Reset(SR, gMaxBlock);
+    if (!inUse(t)) t->dsp->Reset(SR, gMaxBlock);
     active = t;
   };
-  pick("pedal", E.pedal); pick("amp", E.amp);
+  pick("pedal", E.ped[0]); pick("pedal2", E.ped[1]); pick("pedal3", E.ped[2]); pick("amp", E.amp);
   if (c.contains("cab")) {
     if (c["cab"].is_null()) E.cab = nullptr;
     else {
@@ -582,8 +595,7 @@ static void keepOnly(const json& c) {
   for (auto it = gNam.begin(); it != gNam.end();) {
     if (it->first[0] == '_' || inList(c.value("nam", json(nullptr)), it->first)) { ++it; continue; }
     NamSlot* p = it->second.get();
-    if (E.pedal.load() == p) E.pedal = nullptr;
-    if (E.amp.load() == p) E.amp = nullptr;
+    dropEverywhere(p);
     retireLater(it->second.release()); it = gNam.erase(it);
   }
   for (auto it = gIr.begin(); it != gIr.end();) {
@@ -598,20 +610,22 @@ static void setParams(const json& c) {
   auto f = [&](const char* k, std::atomic<float>& a) { if (c.contains(k)) a = c[k].get<float>(); };
   auto b = [&](const char* k, std::atomic<bool>& a) { if (c.contains(k)) a = c[k].get<bool>(); };
   f("input", E.p.inputDb); f("gate", E.p.gateDb); f("volume", E.p.volumeDb);
-  b("gateOn", E.p.gateOn); b("pedalOn", E.p.pedalOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn);
-  f("pedalLevel", E.p.pedalLevel); f("ampLevel", E.p.ampLevel);
+  b("gateOn", E.p.gateOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn); f("ampLevel", E.p.ampLevel);
+  b("pedalOn", E.p.pedOn[0]); b("pedal2On", E.p.pedOn[1]); b("pedal3On", E.p.pedOn[2]);
+  f("pedalLevel", E.p.pedLevel[0]); f("pedal2Level", E.p.pedLevel[1]); f("pedal3Level", E.p.pedLevel[2]);
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
   if (c.contains("order") && c["order"].is_array()) {
-    // Lista con «pedal», «amp», «cab» y «eq», cada uno una vez; si no, se ignora.
-    static const char* names[4] = {"pedal", "amp", "cab", "eq"};
-    uint32_t o = 0; int seen = 0, k = 0;
+    // «amp», «cab» y «eq» una vez cada uno; los pedales («pedal», «pedal2», «pedal3») son opcionales.
+    // Si la lista no vale, se ignora.
+    static const char* names[6] = {"pedal", "amp", "cab", "eq", "pedal2", "pedal3"};
+    uint32_t o = 0xFFFFFFFFu; int seen = 0, k = 0;
     for (auto& v : c["order"]) {
-      if (!v.is_string() || k >= 4) { seen = -1; break; }
-      int id = -1; for (int j = 0; j < 4; j++) if (v.get<std::string>() == names[j]) id = j;
+      if (!v.is_string() || k >= 6) { seen = -1; break; }
+      int id = -1; for (int j = 0; j < 6; j++) if (v.get<std::string>() == names[j]) id = j;
       if (id < 0 || (seen & (1 << id))) { seen = -1; break; }
-      seen |= 1 << id; o |= (uint32_t)id << (k++ * 4);
+      seen |= 1 << id; o = (o & ~(0xFu << (k * 4))) | ((uint32_t)id << (k * 4)); k++;
     }
-    if (seen == 0xF) E.p.order = o;
+    if (seen > 0 && (seen & 0xE) == 0xE) E.p.order = o;
   }
   rebuildEq();
 }
@@ -733,7 +747,7 @@ int main() {
       else if (cmd == "start") startAudio(c);
       else if (cmd == "stop") stopAudio();
       else if (cmd == "nam") loadNam(c);
-      else if (cmd == "nam_clear") { std::string s = c.value("slot", "amp"); (s == "pedal" ? E.pedal : E.amp).exchange(nullptr); send({{"ev", "nam"}, {"slot", s}, {"ok", true}, {"cleared", true}}); }
+      else if (cmd == "nam_clear") { std::string s = c.value("slot", "amp"); slotRef(s).exchange(nullptr); send({{"ev", "nam"}, {"slot", s}, {"ok", true}, {"cleared", true}}); }
       else if (cmd == "ir") loadIr(c);
       else if (cmd == "ir_clear") { E.cab.exchange(nullptr); rebuildEq(); send({{"ev", "ir"}, {"ok", true}, {"cleared", true}}); }
       else if (cmd == "set") setParams(c);

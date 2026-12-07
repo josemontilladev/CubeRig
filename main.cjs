@@ -119,7 +119,8 @@ async function importDownload(file) {
     const ok = await new Promise((res) => execFile(tar, ['-xf', file, '-C', out], { windowsHide: true }, (err) => res(!err)));
     if (!ok) await new Promise((res) => execFile('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', file, out], { windowsHide: true }, () => res()));
     const files = walk(out).filter((f) => /\.(nam|wav)$/i.test(f));
-    if (!files.length) toWin({ ev: 'store', kind: 'zip', ok: false, name, message: 'El ZIP no trae modelos .nam ni IR .wav' });
+    if (!files.length) { toWin({ ev: 'store', kind: 'zip', ok: false, name, message: 'El ZIP no trae modelos .nam ni IR .wav' }); return; }
+    toWin({ ev: 'store', kind: 'zipdone', name, count: files.length });
     for (const f of files) await importDownload(f);
   } else toWin({ ev: 'store', kind: 'other', ok: false, name, message: 'CubeRig solo usa modelos .nam e IR .wav' });
 }

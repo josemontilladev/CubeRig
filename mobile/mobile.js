@@ -70,13 +70,15 @@
     cab: { color: '#8f7a64', desc: 'Gabinete: la IR que cargaste en el PC.' },
     eq: { color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida.' },
   };
-  const ltSwKey = { input: 'gateOn', pedal: 'pedalOn', amp: 'ampOn', cab: 'cabOn' };
+  const ltSwKey = { input: 'gateOn', pedal: 'pedalOn', pedal2: 'pedal2On', pedal3: 'pedal3On', amp: 'ampOn', cab: 'cabOn' };
   function laptopView() {
     const L = st.laptop, p = L.p, R = L.ranges;
     const rng = (k, label, fmt = fmtDb) => { FMT['lt.' + k] = fmt; return slider('lt', k, label, R[k][0], R[k][1], k === 'gate' ? 1 : 0.5, p[k], fmt); };
     const panels = {
       input: () => `${rng('input', 'Entrada')}${rng('gate', 'Umbral de la puerta', (v) => Math.round(v) + ' dB')}`,
       pedal: () => (L.blocks.pedal.loaded ? rng('pedalLevel', 'Nivel') : '<p>Sin modelo. Arrastra un .nam de pedal a CubeRig en el PC.</p>'),
+      pedal2: () => rng('pedal2Level', 'Nivel'),
+      pedal3: () => rng('pedal3Level', 'Nivel'),
       amp: () => (L.blocks.amp.loaded ? rng('ampLevel', 'Nivel') : '<p>Sin modelo. Arrastra un .nam de amplificador a CubeRig en el PC.</p>'),
       cab: () => `<p>${L.blocks.cab.loaded ? 'IR completa, sin el límite de la pedalera. Apágalo si el modelo del ampli ya trae gabinete.' : 'Sin IR. Arrastra un WAV a CubeRig en el PC.'}</p>`,
       eq: () => `${rng('bass', 'Graves')}${rng('mid', 'Medios')}${rng('treble', 'Agudos')}${rng('presence', 'Presencia')}${rng('volume', 'Volumen')}`,
@@ -86,7 +88,7 @@
       const sub = id === 'input' ? (p.gateOn ? 'Puerta encendida' : 'Puerta apagada') : id === 'eq' ? 'Tono y volumen' : b.loaded ? b.model : 'Vacío';
       const open = ui.open.laptop === id;
       const panel = () => `${panels[id]()}${movable ? `<div class="moves"><button type="button" data-move="-1" data-of="${id}"${idx === 0 ? ' disabled' : ''}>Mover antes</button><button type="button" data-move="1" data-of="${id}"${idx === L.order.length - 1 ? ' disabled' : ''}>Mover después</button></div>` : ''}`;
-      return block({ id, name: b.name, sub, color: LT[id].color, movable, open, panel, off: id !== 'eq' && !b.on,
+      return block({ id, name: b.name, sub, color: (LT[id] || LT.pedal).color, movable, open, panel, off: id !== 'eq' && !b.on,
         sw: ltSwKey[id] ? { on: p[ltSwKey[id]] && (id === 'input' || b.loaded), disabled: id !== 'input' && !b.loaded } : null });
     };
     const power = !L.engine ? '<p class="notice">El motor de audio no está disponible en el PC.</p>'
@@ -136,7 +138,7 @@
     let key;
     if (mode === 'laptop') {
       const L = st.laptop;
-      key = JSON.stringify(['lt', L.scenes, L.order, ui.open.laptop, L.running, L.starting, L.engine, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.ampOn, L.p.cabOn]);
+      key = JSON.stringify(['lt', L.scenes, L.order, ui.open.laptop, L.running, L.starting, L.engine, L.blocks, L.p.gateOn, L.p.pedalOn, L.p.pedal2On, L.p.pedal3On, L.p.ampOn, L.p.cabOn]);
     } else {
       const D = st.pedal, P = D.presets[D.cur];
       key = JSON.stringify(['pd', D.cur, D.names, ui.open.pedal, D.connected, D.dirty, P.type, P.ir, P.sw1, P.sw2, P.sw3, ui.open.pedal ? null : [P.gain, P.mod, P.time, P.fb, P.reverb]]);

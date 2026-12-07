@@ -11,6 +11,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': 
 // Color e icono por categoría (iguales en el PC y en el móvil).
 export const CAT = {
   input: { color: '#a9b1b6', icon: 'gate' },
+  comp: { color: '#e8c25a', icon: 'comp' },
   pedal: { color: '#3fcf6e', icon: 'drive' },
   amp: { color: '#ff5b45', icon: 'amp' },
   cab: { color: '#f2b43d', icon: 'cab' },

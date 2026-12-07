@@ -1104,6 +1104,7 @@ function paintTunerValue() {
   q('[data-tn-hz]').textContent = `${TUN.hz.toFixed(1)} Hz`;
 }
 
+let pedalHint = false;   // el aviso de PRESET en modo pedalera, una vez por sesión
 export function setMode(mode) {
   if (mode !== 'laptop' && TUN.on) toggleTuner(false);
   S.mode = mode; sv('cuberig.mode', mode);
@@ -1113,6 +1114,8 @@ export function setMode(mode) {
   window.dispatchEvent(new CustomEvent('cuberig:mode', { detail: mode }));
   if (DL.items.length) paintDownloads();
   if (mode === 'laptop') { if (E) send({ cmd: 'devices' }); paintTop(); paintScenes(); paintChain(); renderDetail(); }
+  // En LIVE los footswitches solo encienden y apagan secciones: para cambiar de preset hay que pasar a PRESET.
+  else if (dev.state.connected && !dev.fsWatch.presetMode && !pedalHint) { pedalHint = true; toast('Para cambiar entre tus presets A, B y C con los pies, pon la pedalera en modo PRESET: pisa B y C a la vez (y otra vez B+C para volver a LIVE)'); }
 }
 
 export function initLaptop({ toast: t }) {

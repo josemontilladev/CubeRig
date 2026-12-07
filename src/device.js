@@ -93,7 +93,7 @@ export async function connect() {
     try { inp.onmidimessage = null; } catch (_) {}
     out = null; inp = null;
   }
-  state.error = outs.length ? 'No se encontró la Cube Baby (¿CubeSuite abierto? ciérralo)' : 'No hay puertos MIDI: conecta la pedalera por USB y enciéndela';
+  state.error = outs.length ? 'No se encontró la Cube Baby (¿CubeSuite abierto? ciérralo)' : 'Windows no ve la pedalera: revisa que esté encendida y el cable USB';
   emit({ type: 'state' });
   return false;
 }

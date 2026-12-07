@@ -329,6 +329,7 @@ function paintStatus() {
   $('#status-dot').classList.toggle('on', c);
   $('#status-name').textContent = c ? 'Cube Baby' : 'Sin pedal';
   $('#status-sub').textContent = c ? `${dev.state.name} · ${dev.state.port}` : (dev.state.error || 'Modo demo');
+  $('#status-sub').title = $('#status-sub').textContent;   // el texto completo, si no cabe
   $('#demo-bar').hidden = c;
   // Conectado: un icono discreto para volver a leer; sin conectar, el botón principal «Conectar».
   const bc = $('#btn-connect');

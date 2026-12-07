@@ -59,14 +59,94 @@ const fs = require('fs');
 const crypto = require('crypto');
 const libDir = () => { const d = path.join(app.getPath('userData'), 'library'); fs.mkdirSync(d, { recursive: true }); return d; };
 const libFile = (kind, key) => (/^[a-f0-9]{16,64}$/.test(key) ? path.join(libDir(), key + (kind === 'ir' ? '.ir' : '.nam')) : null);
-ipcMain.handle('lib:put', (_e, { kind, data }) => {
+// Índice de la biblioteca (nombre, tipo, fecha) para elegir lo descargado sin buscar archivos.
+const libIndexFile = () => path.join(libDir(), 'index.json');
+const libIndex = () => { try { return JSON.parse(fs.readFileSync(libIndexFile(), 'utf8')); } catch (_) { return []; } };
+function libAdd(entry) {
+  const list = libIndex().filter((x) => !(x.key === entry.key && x.kind === entry.kind));
+  list.unshift({ ...entry, date: Date.now() });
+  fs.writeFileSync(libIndexFile(), JSON.stringify(list.slice(0, 2000)));
+}
+function libPutData(kind, data, name) {
   if (!['nam', 'ir'].includes(kind) || typeof data !== 'string' || !data.length || data.length > 40e6) return null;
-  if (kind === 'nam') { const t = data.trim(); if (!t.startsWith('{') || !t.endsWith('}')) return null; }
+  let gearType = '';
+  if (kind === 'nam') {
+    const t = data.trim(); if (!t.startsWith('{') || !t.endsWith('}')) return null;
+    try { const j = JSON.parse(t); const m = j.metadata || j.config?.submodels?.[0]?.model?.metadata || {}; gearType = m.gear_type || ''; } catch (_) { return null; }
+  }
   const key = crypto.createHash('sha1').update(data).digest('hex').slice(0, 24);
   const f = libFile(kind, key);
   if (!fs.existsSync(f)) fs.writeFileSync(f, data);
+  if (name) libAdd({ key, kind, name: String(name).slice(0, 160), gearType });
   return key;
+}
+ipcMain.handle('lib:put', (_e, { kind, data, name }) => libPutData(kind, data, name));
+ipcMain.handle('lib:list', () => libIndex());
+// Apunta en el índice lo que ya estaba en la biblioteca (modelos usados antes de existir el índice).
+ipcMain.handle('lib:note', (_e, items) => {
+  if (!Array.isArray(items)) return false;
+  const list = libIndex(); let changed = false;
+  for (const it of items.slice(0, 500)) {
+    const f = it && libFile(it.kind, String(it.key)); if (!f || !fs.existsSync(f) || list.some((x) => x.key === it.key && x.kind === it.kind)) continue;
+    let gearType = '';
+    if (it.kind === 'nam') { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); gearType = (j.metadata || {}).gear_type || ''; } catch (_) {} }
+    list.push({ key: it.key, kind: it.kind, name: String(it.name || '').slice(0, 160), gearType, date: 0 }); changed = true;
+  }
+  if (changed) fs.writeFileSync(libIndexFile(), JSON.stringify(list));
+  return changed;
 });
+ipcMain.handle('lib:remove', (_e, { kind, key }) => { fs.writeFileSync(libIndexFile(), JSON.stringify(libIndex().filter((x) => !(x.key === key && x.kind === kind)))); return true; });
+
+// ── Tienda integrada: TONE3000 en una ventana propia; lo que se descarga entra en la biblioteca ──
+const STORE_URL = 'https://www.tone3000.com/';
+let storeWin = null;
+const dlDir = () => { const d = path.join(app.getPath('userData'), 'downloads'); fs.mkdirSync(d, { recursive: true }); return d; };
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+// Un archivo descargado: .nam → biblioteca; .wav → la ventana lo prepara como IR; .zip → se abre y se repite.
+async function importDownload(file) {
+  const ext = path.extname(file).toLowerCase(), name = path.basename(file, ext);
+  if (ext === '.nam') {
+    const key = libPutData('nam', fs.readFileSync(file, 'utf8'), name);
+    toWin({ ev: 'store', kind: 'nam', ok: !!key, key, name, gearType: libIndex().find((x) => x.key === key)?.gearType || '' });
+  } else if (ext === '.wav') {
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('store:wav', { file, name });
+  } else if (ext === '.zip') {
+    const out = path.join(dlDir(), path.basename(file, ext) + '-' + Date.now());
+    fs.mkdirSync(out, { recursive: true });
+    // El tar de Windows (bsdtar) abre ZIP; si falla, Expand-Archive de PowerShell.
+    const { execFile } = require('child_process');
+    const tar = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe');
+    const ok = await new Promise((res) => execFile(tar, ['-xf', file, '-C', out], { windowsHide: true }, (err) => res(!err)));
+    if (!ok) await new Promise((res) => execFile('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', file, out], { windowsHide: true }, () => res()));
+    const files = walk(out).filter((f) => /\.(nam|wav)$/i.test(f));
+    if (!files.length) toWin({ ev: 'store', kind: 'zip', ok: false, name, message: 'El ZIP no trae modelos .nam ni IR .wav' });
+    for (const f of files) await importDownload(f);
+  } else toWin({ ev: 'store', kind: 'other', ok: false, name, message: 'CubeRig solo usa modelos .nam e IR .wav' });
+}
+function openStore(url) {
+  if (storeWin && !storeWin.isDestroyed()) { if (url) storeWin.loadURL(url); storeWin.focus(); return; }
+  const ses = session.fromPartition('persist:tone3000');
+  if (!ses.__cuberig) {
+    ses.__cuberig = true;
+    ses.on('will-download', (_e, item) => {
+      const f = path.join(dlDir(), item.getFilename().replace(/[<>:"/\|?*]/g, '_'));
+      item.setSavePath(f);
+      toWin({ ev: 'store', kind: 'start', name: item.getFilename() });
+      item.once('done', (_ev, st) => { if (st === 'completed') importDownload(f).catch((err) => toWin({ ev: 'store', ok: false, name: item.getFilename(), message: err.message })); else toWin({ ev: 'store', ok: false, name: item.getFilename(), message: 'Descarga cancelada' }); });
+    });
+  }
+  storeWin = new BrowserWindow({ width: 1200, height: 820, minWidth: 760, minHeight: 520, parent: mainWin || undefined, title: 'TONE3000 · CubeRig', backgroundColor: '#0b0b0c', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'assets', 'icon.ico'), webPreferences: { partition: 'persist:tone3000', contextIsolation: true, sandbox: true } });
+  storeWin.loadURL(url || STORE_URL);
+  // Inicios de sesión (ventanas emergentes) dentro de la tienda; el resto de enlaces externos, al navegador.
+  storeWin.webContents.setWindowOpenHandler(({ url: u }) => (/^https:\/\/([\w-]+\.)*(tone3000\.com|google\.com|googleusercontent\.com|apple\.com|discord\.com|github\.com)\//.test(u)
+    ? { action: 'allow', overrideBrowserWindowOptions: { parent: storeWin, autoHideMenuBar: true, webPreferences: { partition: 'persist:tone3000', contextIsolation: true, sandbox: true } } }
+    : (/^https:/.test(u) && shell.openExternal(u), { action: 'deny' })));
+  storeWin.on('closed', () => { storeWin = null; });
+}
+ipcMain.on('store:open', (_e, url) => openStore(typeof url === 'string' && url.startsWith(STORE_URL) ? url : undefined));
+// La ventana pide los bytes de un .wav descargado (solo de la carpeta de descargas).
+ipcMain.handle('store:readWav', (_e, file) => { const f = path.resolve(String(file)); if (!f.startsWith(dlDir() + path.sep) || !/\.wav$/i.test(f)) return null; try { return fs.readFileSync(f); } catch (_) { return null; } });
 ipcMain.handle('lib:get', (_e, { kind, key }) => { const f = libFile(kind, String(key)); try { return f ? fs.readFileSync(f, 'utf8') : null; } catch (_) { return null; } });
 ipcMain.handle('lib:has', (_e, { kind, key }) => { const f = libFile(kind, String(key)); return !!f && fs.existsSync(f); });
 // Carga en el motor un modelo o IR de la biblioteca (sin pasar el archivo por la ventana).

@@ -6,7 +6,14 @@ contextBridge.exposeInMainWorld('cuberigEngine', {
   // Carga un .nam: el texto del modelo va tal cual, sin volver a codificarlo.
   loadNam: (slot, name, text) => ipcRenderer.send('engine:nam', { slot, name, text }),
   // Biblioteca (modelos e IR como archivos) y carga en el motor por clave.
-  libPut: (kind, data) => ipcRenderer.invoke('lib:put', { kind, data }),
+  libPut: (kind, data, name) => ipcRenderer.invoke('lib:put', { kind, data, name }),
+  libList: () => ipcRenderer.invoke('lib:list'),
+  libNote: (items) => ipcRenderer.invoke('lib:note', items),
+  libRemove: (kind, key) => ipcRenderer.invoke('lib:remove', { kind, key }),
+  // Tienda integrada (TONE3000): abrirla y recibir los .wav descargados para prepararlos como IR.
+  openStore: (url) => ipcRenderer.send('store:open', url),
+  readWav: (file) => ipcRenderer.invoke('store:readWav', file),
+  onStoreWav: (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on('store:wav', h); return () => ipcRenderer.removeListener('store:wav', h); },
   libGet: (kind, key) => ipcRenderer.invoke('lib:get', { kind, key }),
   libHas: (kind, key) => ipcRenderer.invoke('lib:has', { kind, key }),
   loadKey: (kind, slot, key, name, preload) => ipcRenderer.send('engine:loadKey', { kind, slot, key, name, preload }),

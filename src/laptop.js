@@ -10,6 +10,7 @@
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, knobAngle, CAT } from './gear.js';
 import { icon } from './icons.js';
+import { PEDAL_LOOKS, AMP_LOOKS, pedalLook, ampLook, autoPedalLook, autoAmpLook, shortName } from './looks.js';
 import { knob } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { parseWav, prepareCabIr, floatsToBase64, base64ToFloats } from './ir.js';
@@ -140,6 +141,14 @@ function applyScene() {
   send({ cmd: 'use', pedal: S.pedal?.key || null, amp: S.amp?.key || null, cab: S.cab?.key || null });
 }
 // Libera del motor lo que ya no usa ninguna escena.
+// Lo que usan las escenas queda apuntado en la biblioteca (para elegirlo desde «Biblioteca…»).
+function noteLibrary() {
+  if (!E?.libNote) return;
+  const items = [];
+  for (const x of S.sc.list) { for (const slot of ['pedal', 'amp']) if (x[slot]?.key) items.push({ kind: 'nam', key: x[slot].key, name: x[slot].name }); if (x.cab?.key) items.push({ kind: 'ir', key: x.cab.key, name: x.cab.name }); }
+  E.libNote(items);
+}
+setTimeout(noteLibrary, 3000);
 function prune() { const { nam, ir } = usedKeys(); send({ cmd: 'keep', nam: [...nam.keys()], ir: [...ir.keys()] }); }
 
 export function setScene(i, why) {
@@ -265,7 +274,7 @@ async function loadNamFile(slot, file) {
   const meta = namMeta(text);
   if (!meta) { toast('El archivo no es un modelo .nam', true); return; }
   if (text.length > 6e6) { toast('Modelo demasiado grande', true); return; }
-  const key = await E.libPut('nam', text);
+  const key = await E.libPut('nam', text, file.name.replace(/\.nam$/i, ''));
   if (!key) { toast('El archivo no es un modelo .nam', true); return; }
   S[slot] = { name: file.name.replace(/\.nam$/i, ''), meta, key };
   saveScenes();
@@ -278,7 +287,7 @@ async function loadCabFile(file) {
   try {
     const w = parseWav(new Uint8Array(await file.arrayBuffer()));
     const ir = prepareCabIr(w);
-    const key = await E.libPut('ir', floatsToBase64(ir.samples));
+    const key = await E.libPut('ir', floatsToBase64(ir.samples), file.name.replace(/\.wav$/i, ''));
     S.cab = { name: file.name.replace(/\.wav$/i, ''), ms: ir.ms, key };
     irSamples.set(key, ir.samples);
     saveScenes();
@@ -288,6 +297,81 @@ async function loadCabFile(file) {
     S.sel = 'cab'; paintChain(); renderDetail();
   } catch (err) { toast('No se pudo leer la IR: ' + err.message, true); }
 }
+// ── Biblioteca y tienda integrada ────────────────────────────────────────
+// Cargar en la escena actual algo que ya está en la biblioteca (descargado o usado antes).
+async function useNamKey(slot, key, name) {
+  const text = await E.libGet('nam', key); const meta = text && namMeta(text);
+  if (!meta) { toast('Ese modelo ya no está en la biblioteca', true); return; }
+  S[slot] = { name, meta, key }; saveScenes();
+  E.loadKey('nam', slot, key, name, false); send({ cmd: 'use', [slot]: key }); prune();
+  if (S.mode !== 'laptop') setMode('laptop');
+  S.sel = slot; paintChain(); renderDetail();
+  toast(`${shortName(S[slot])} → ${slot === 'amp' ? 'ampli' : 'pedal'} · ${sceneLabel(S.sc.active)}`);
+}
+async function useIrKey(key, name) {
+  const b64 = await E.libGet('ir', key); if (!b64) { toast('Esa IR ya no está en la biblioteca', true); return; }
+  const smp = base64ToFloats(b64); irSamples.set(key, smp);
+  S.cab = { name, ms: smp.length / 48, key }; saveScenes();
+  E.loadKey('ir', null, key, name, false); send({ cmd: 'use', cab: key }); prune();
+  if (S.mode !== 'laptop') setMode('laptop');
+  S.sel = 'cab'; paintChain(); renderDetail();
+  toast(`${name} → gabinete · ${sceneLabel(S.sc.active)}`);
+}
+const STORE = { pedal: 'https://www.tone3000.com/search?gear=pedal', amp: 'https://www.tone3000.com/search?gear=amp', ir: 'https://www.tone3000.com/search?gear=ir', home: 'https://www.tone3000.com/' };
+const openStore = (what) => (E?.openStore ? E.openStore(STORE[what] || STORE.home) : window.open(STORE[what] || STORE.home));
+// Menú «Biblioteca…»: lo descargado y lo cargado antes, del tipo que toca.
+function libButton(slot) { return `<div class="menu-wrap lib-wrap"><button type="button" class="btn btn-ghost" data-lib="${slot}">${icon('library')}Biblioteca…</button><div class="menu lib-menu" hidden></div></div>`; }
+async function openLibMenu(btn) {
+  const slot = btn.dataset.lib, m = btn.nextElementSibling;
+  if (!m.hidden) { m.hidden = true; return; }
+  const kind = slot === 'cab' ? 'ir' : 'nam';
+  const list = (await E.libList()).filter((x) => x.kind === kind);
+  // Primero lo del tipo de este hueco (pedales en el pedal, amplis en el ampli).
+  if (kind === 'nam') list.sort((a, b) => ((b.gearType === slot) - (a.gearType === slot)) || b.date - a.date);
+  m.innerHTML = list.length ? list.slice(0, 60).map((x) => `<button type="button" data-lib-key="${x.key}" data-lib-name="${esc(x.name)}" title="${esc(x.name)}">${esc(shortName({ name: x.name }))}${x.gearType ? `<small>${esc({ amp: 'ampli', pedal: 'pedal', amp_cab: 'ampli + gabinete', amp_pedal_cab: 'equipo completo', preamp: 'previo' }[x.gearType] || x.gearType)}</small>` : ''}</button>`).join('')
+    : `<p class="lib-empty">Aún no hay ${kind === 'ir' ? 'IR' : 'modelos'} en la biblioteca. Descárgalos desde TONE3000 o carga un archivo.</p>`;
+  m.hidden = false;
+  m.onclick = (e) => { const b = e.target.closest('[data-lib-key]'); if (!b) return; m.hidden = true; if (slot === 'cab') useIrKey(b.dataset.libKey, b.dataset.libName); else useNamKey(slot, b.dataset.libKey, b.dataset.libName); };
+}
+// Aviso de descargas: cada archivo que llega de la tienda con botones para usarlo ya.
+const DL = { items: [] };
+function paintDownloads() {
+  let el = $('#dl-card');
+  if (!el) { el = document.createElement('div'); el.id = 'dl-card'; el.className = 'dl-card'; el.setAttribute('role', 'status'); document.body.append(el);
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dl-close]')) { DL.items = []; paintDownloads(); return; }
+      const b = e.target.closest('[data-dl-use]'); if (!b) return;
+      const it = DL.items[+b.dataset.i]; if (!it) return;
+      if (b.dataset.dlUse === 'cab') useIrKey(it.key, it.name); else useNamKey(b.dataset.dlUse, it.key, it.name);
+    }); }
+  el.hidden = !DL.items.length; if (!DL.items.length) return;
+  el.innerHTML = `<div class="dl-head">${icon('download')}<b>Descargas de TONE3000</b><button type="button" class="dl-x" data-dl-close aria-label="Cerrar">${icon('close')}</button></div>
+    ${DL.items.map((it, i) => `<div class="dl-item${it.busy ? ' busy' : ''}${it.error ? ' err' : ''}"><div><b title="${esc(it.name)}">${esc(shortName({ name: it.name }))}</b><small>${it.busy ? 'Descargando…' : it.error ? esc(it.error) : it.kind === 'ir' ? 'IR guardada en la biblioteca' : 'Modelo guardado en la biblioteca'}</small></div>
+      ${it.key ? (it.kind === 'ir' ? `<button type="button" class="btn btn-primary" data-dl-use="cab" data-i="${i}">Al gabinete</button>`
+        : `<button type="button" class="btn ${it.gearType === 'pedal' ? 'btn-primary' : 'btn-ghost'}" data-dl-use="pedal" data-i="${i}">Al pedal</button><button type="button" class="btn ${it.gearType === 'pedal' ? 'btn-ghost' : 'btn-primary'}" data-dl-use="amp" data-i="${i}">Al ampli</button>`) : ''}</div>`).join('')}
+    <p class="dl-note">Se usa en la escena que suena: ${esc(sceneLabel(S.sc.active))}.</p>`;
+}
+function dlAdd(it) {
+  const i = DL.items.findIndex((x) => x.busy && x.file === it.file);
+  if (i >= 0) DL.items.splice(i, 1);
+  DL.items.unshift(it); DL.items.length = Math.min(DL.items.length, 5); paintDownloads();
+}
+E?.on((ev) => {
+  if (ev.ev !== 'store') return;
+  if (ev.kind === 'start') { if (!/\.(nam|wav|zip)$/i.test(ev.name)) return; dlAdd({ name: ev.name.replace(/\.(nam|wav|zip)$/i, ''), busy: true, file: ev.name.replace(/\.(nam|wav|zip)$/i, '') }); return; }
+  if (ev.kind === 'nam') dlAdd(ev.ok ? { name: ev.name, kind: 'nam', key: ev.key, gearType: ev.gearType, file: ev.name } : { name: ev.name, error: 'No es un modelo .nam válido', file: ev.name });
+  else if (!ev.ok) dlAdd({ name: ev.name, error: ev.message || 'No se pudo usar', file: ev.name });
+});
+E?.onStoreWav?.(async ({ file, name }) => {
+  try {
+    const bytes = await E.readWav(file); if (!bytes) throw new Error('No se pudo leer el archivo');
+    const ir = prepareCabIr(parseWav(new Uint8Array(bytes)));
+    const key = await E.libPut('ir', floatsToBase64(ir.samples), name);
+    irSamples.set(key, ir.samples);
+    dlAdd({ name, kind: 'ir', key, file: name });
+  } catch (err) { dlAdd({ name, error: 'IR no válida: ' + err.message, file: name }); }
+});
+
 function pickFile(accept, fn) {
   const i = document.createElement('input'); i.type = 'file'; i.accept = accept;
   i.onchange = () => { const f = i.files?.[0]; if (f) fn(f); }; i.click();
@@ -311,10 +395,12 @@ function paintTop() {
       <span class="lt-stat"><i class="dot${live ? ' on' : ''}"></i>${live ? esc(latencyText()) : E ? 'Audio parado' : 'Motor no disponible'}</span>
       ${live ? `<button type="button" class="linkbtn" data-act="measure"${S.busy ? ' disabled' : ''} title="Usa el loopback de la pedalera para cronometrar un clic">${S.busy === 'measure' ? 'Midiendo…' : 'Medir latencia'}</button>` : ''}
       <span class="lt-stat" data-ref="cpu"></span>
-    </div>`;
+    </div>
+    <button type="button" class="btn btn-ghost lt-store" data-act="store" title="Buscar y descargar modelos NAM e IR sin salir de CubeRig">${icon('download')}Descargar sonidos</button>`;
   t.querySelectorAll('[data-cfg]').forEach((s) => s.addEventListener('change', () => { S.cfg[s.dataset.cfg] = s.value; sv('cuberig.lt.cfg', S.cfg); if (S.running) startAudio(); else paintTop(); }));
   t.querySelector('[data-act="power"]')?.addEventListener('click', () => (S.running ? stopAudio() : startAudio()));
   t.querySelector('[data-act="measure"]')?.addEventListener('click', measure);
+  t.querySelector('[data-act="store"]')?.addEventListener('click', () => openStore('home'));
   paintMeters();
 }
 
@@ -336,10 +422,14 @@ const ltKnob = (k) => ({ k, r: knobAngle(S.p[k], LT_RANGES[k][0], LT_RANGES[k][1
 const fmtDbShort = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' dB';
 function blockHtml(b) {
   const on = isOn(b);
-  if (b.kind === 'amp') return ampHtml({ on, brand: 'NAM', knobs: [ltKnob('ampLevel')], title: S.amp ? (S.amp.meta?.gear || S.amp.name) : 'Sin modelo', sub: S.amp ? (S.amp.meta?.gear ? S.amp.name : '') : 'Carga un .nam' });
+  if (b.kind === 'amp') return ampHtml({ on, brand: 'NAM', look: ampLook(S.amp), knobs: [ltKnob('ampLevel')], title: S.amp ? (S.amp.meta?.gear || shortName(S.amp)) : 'Sin modelo', sub: S.amp ? '' : 'Carga un .nam' });
   if (b.kind === 'cab') return cabHtml({ on, name: S.cab ? S.cab.name : 'Sin IR', empty: !S.cab });
   if (b.id === 'input') return stompHtml({ id: 'input', name: 'Entrada', on, sub: S.p.gateOn ? `Puerta ${S.p.gate} dB` : 'Puerta apagada', knobs: [ltKnob('input'), ltKnob('gate')] });
-  if (b.id === 'pedal') return stompHtml({ id: 'pedal', name: 'Pedal', on, sub: S.pedal ? S.pedal.meta?.gear || S.pedal.name : 'Vacío', knobs: [ltKnob('pedalLevel')] });
+  if (b.id === 'pedal') {
+    if (!S.pedal) return stompHtml({ id: 'pedal', name: 'Pedal', on, sub: 'Vacío', knobs: [ltKnob('pedalLevel')] });
+    const nm = S.pedal.meta?.gear || shortName(S.pedal);
+    return stompHtml({ id: 'pedal', name: 'Pedal', title: nm, on, sub: '', knobs: [ltKnob('pedalLevel')], look: pedalLook(S.pedal) });
+  }
   return stompHtml({ id: b.id, name: 'EQ', on, toggle: false, sub: `Volumen ${fmtDbShort(S.p.volume)}`, knobs: ['bass', 'mid', 'treble', 'presence', 'volume'].map(ltKnob) });
 }
 function paintChain() {
@@ -430,12 +520,19 @@ function toggle(id) {
   setP(key, !S.p[key]); paintChain(); if (S.sel === id) renderDetail();
 }
 
+// Aspecto en la vista «Pedales»: automático (según el nombre del modelo) o elegido a mano.
+function lookChooser(slot, m) {
+  const list = slot === 'amp' ? AMP_LOOKS : PEDAL_LOOKS, auto = slot === 'amp' ? autoAmpLook(m) : autoPedalLook(m);
+  const curL = m.look && list[m.look] ? m.look : '';
+  const sw = (id, L) => `<button type="button" class="look-sw${curL === id ? ' on' : ''}" data-look="${id}" title="${esc(L.name)}" aria-label="${esc(L.name)}"><i class="sw-${slot} sw-${id}"${slot === 'pedal' ? ` style="--c:${L.color}"` : ''}></i></button>`;
+  return `<div class="look-row"><span>Aspecto</span><button type="button" class="look-auto${curL ? '' : ' on'}" data-look="">Automático · ${esc(list[auto].name)}</button>${Object.entries(list).map(([id, L]) => sw(id, L)).join('')}</div>`;
+}
 function namPanel(slot) {
   const m = S[slot];
   const what = slot === 'amp' ? 'amplificador' : 'pedal';
   if (!m) {
     return `<div class="lt-drop" data-drop="${slot}"><b>Arrastra aquí un modelo .nam</b><span>o</span><button type="button" class="btn btn-primary" data-load="${slot}">Elegir archivo…</button>
-      <a class="linkbtn" href="https://www.tone3000.com/search?gear=${slot === 'amp' ? 'amp' : 'pedal'}" target="_blank" rel="noopener">Buscar ${what}es en TONE3000 ↗</a></div>`;
+      ${libButton(slot)}<button type="button" class="btn btn-ghost" data-store="${slot}">${icon('download')}Buscar ${what}es en TONE3000</button></div>`;
   }
   const mt = m.meta || {};
   const rows = [['Equipo', mt.gear], ['Tipo', { amp: 'Amplificador', pedal: 'Pedal', amp_cab: 'Ampli con gabinete', amp_pedal_cab: 'Equipo completo', preamp: 'Previo' }[mt.type] || mt.type], ['Sonido', { clean: 'Limpio', overdrive: 'Overdrive', crunch: 'Crunch', hi_gain: 'Alta ganancia', fuzz: 'Fuzz' }[mt.tone] || mt.tone],
@@ -446,7 +543,8 @@ function namPanel(slot) {
       <button type="button" class="onoff${isOn({ id: slot }) ? ' on' : ''}" data-onoff="${slot}">${isOn({ id: slot }) ? 'Encendido' : 'Apagado'}</button></div>
     <div class="lt-model-body"><dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl><div class="knobs" data-ref="knobs"></div></div>
     ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
-    <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button><button type="button" class="btn btn-ghost" data-clear="${slot}">Quitar</button></div></div>`;
+    ${lookChooser(slot, m)}
+    <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-ghost" data-store="${slot}">${icon('download')}TONE3000</button><button type="button" class="btn btn-ghost" data-clear="${slot}">Quitar</button></div></div>`;
 }
 
 // Curva de la IR: las muestras se piden a la biblioteca la primera vez.
@@ -467,10 +565,10 @@ function renderDetail() {
   else if (b.id === 'cab') {
     ctl = S.cab
       ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabGraph()}</div>
-         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button><button type="button" class="btn btn-ghost" data-clear="cab">Quitar</button>
+         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-ghost" data-store="ir">${icon('download')}TONE3000</button><button type="button" class="btn btn-ghost" data-clear="cab">Quitar</button>
          <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
-         <a class="linkbtn" href="https://www.tone3000.com/search?gear=ir" target="_blank" rel="noopener">Buscar IR en TONE3000 ↗</a></div>`;
+         ${libButton('cab')}<button type="button" class="btn btn-ghost" data-store="ir">${icon('download')}Buscar IR en TONE3000</button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(CAT[b.id]?.icon || 'gate')}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
       ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}</div>
@@ -486,6 +584,12 @@ function renderDetail() {
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
   }
   d.querySelectorAll('[data-onoff]').forEach((x) => x.addEventListener('click', () => toggle(x.dataset.onoff)));
+  d.querySelectorAll('[data-lib]').forEach((x) => x.addEventListener('click', () => openLibMenu(x)));
+  d.querySelectorAll('[data-store]').forEach((x) => x.addEventListener('click', () => openStore(x.dataset.store)));
+  d.querySelectorAll('[data-look]').forEach((x) => x.addEventListener('click', () => {
+    const slot = S.sel === 'amp' ? 'amp' : 'pedal'; if (!S[slot]) return;
+    S[slot].look = x.dataset.look || null; saveScenes(); paintChain(); renderDetail();
+  }));
   d.querySelectorAll('[data-load]').forEach((x) => x.addEventListener('click', () => {
     const s = x.dataset.load;
     if (s === 'cab') pickFile('.wav,audio/wav', loadCabFile); else pickFile('.nam', (f) => loadNamFile(s, f));

@@ -23,6 +23,9 @@ const P = {
   foot: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" opacity=".35"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
   stomp: '<rect x="5.5" y="2.5" width="13" height="19" rx="2.5"/><circle cx="9.5" cy="7" r="1.6"/><circle cx="14.5" cy="7" r="1.6"/><circle cx="12" cy="16.5" r="2.4"/><path d="M3 8.5h2.5M18.5 8.5H21" opacity=".6"/>',
+  download: '<path d="M12 3.5v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 16.5v2A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2v-2"/>',
+  library: '<rect x="3.5" y="4" width="4" height="16" rx="1.2"/><rect x="9.5" y="4" width="4" height="16" rx="1.2"/><path d="m15.6 5.2 3.8-1 4 15.4-3.8 1Z" transform="translate(-2 0)"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
   in: '<path d="M3 12h11"/><path d="M10 8l4 4-4 4"/><path d="M17.5 4.5v15"/>',
   out: '<path d="M6.5 4.5v15"/><path d="M10 12h11"/><path d="M17 8l4 4-4 4"/>',
 };

@@ -4,6 +4,7 @@
 // lleno; apagado = borde tenue. Líneas rectas y finas entre bloques.
 // ─────────────────────────────────────────────────────────────────────────
 import { icon } from './icons.js';
+import { PEDAL_LOOKS, AMP_LOOKS } from './looks.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -31,8 +32,8 @@ export function setView(v) {
 /** Ángulo de una perilla (de −135° a +135°) para un valor entre min y max. */
 export const knobAngle = (v, min, max) => (-135 + Math.max(0, Math.min(1, (v - min) / (max - min || 1))) * 270).toFixed(0) + 'deg';
 
-function block({ id, name, on, sub = '', subRef = '', note = '', noteRef = false, toggle = id, empty = false }) {
-  const c = CAT[id] || CAT.input;
+function block({ id, name, on, sub = '', subRef = '', note = '', noteRef = false, toggle = id, empty = false, color = '' }) {
+  const c = { ...(CAT[id] || CAT.input), ...(color ? { color } : {}) };
   return `<button type="button" class="fx${on ? ' is-on' : ''}${empty ? ' empty' : ''}" data-fx="${id}" style="--c:${c.color}" aria-label="${esc(name)}">
     <span class="tile"><i class="sj in"></i><i class="sj out"></i>${icon(c.icon, 'tile-ic')}${toggle ? `<span class="pw" data-toggle="${toggle}" role="button" title="Encender o apagar" aria-label="Encender o apagar ${esc(name)}">${icon('power')}</span>` : ''}</span>
     <span class="blk-name">${esc(name)}</span>
@@ -41,13 +42,13 @@ function block({ id, name, on, sub = '', subRef = '', note = '', noteRef = false
 }
 
 /** Efecto genérico (pedal, entrada, EQ, mod, delay, reverb). */
-export function stompHtml({ id, name, on, sub = '', toggle = id, knobs = [] }) {
-  if (VIEW === 'real') return realStomp({ id, name, on, sub, toggle, knobs });
-  return block({ id, name, on, sub, toggle: toggle || null, empty: sub === 'Vacío' });
+export function stompHtml({ id, name, on, sub = '', toggle = id, knobs = [], look = null, title = '' }) {
+  if (VIEW === 'real') return realStomp({ id, name, on, sub, toggle, knobs, look, title });
+  return block({ id, name, on, sub, toggle: toggle || null, empty: sub === 'Vacío', color: look ? PEDAL_LOOKS[look]?.color : '' });
 }
 /** Ampli: el modelo como subtítulo. `refs` marca los textos que el modo pedalera actualiza sin repintar. */
-export function ampHtml({ on = true, title, sub, refs = false, toggle = 'amp', knobs = [], brand = 'Amp' }) {
-  if (VIEW === 'real') return realAmp({ on, title, sub, refs, toggle, knobs, brand });
+export function ampHtml({ on = true, title, sub, refs = false, toggle = 'amp', knobs = [], brand = 'Amp', look = 'brit' }) {
+  if (VIEW === 'real') return realAmp({ on, title, sub, refs, toggle, knobs, brand, look });
   return block({ id: 'amp', name: 'Amp', on, sub: title, subRef: refs ? 'amp-name' : '', note: sub, noteRef: refs, toggle, empty: title === 'Sin modelo' });
 }
 /** Gabinete (IR). */
@@ -86,22 +87,34 @@ const corners = '<i class="cor tl"></i><i class="cor tr"></i><i class="cor bl"><
 const jacks = '<i class="sj in" aria-hidden="true"></i><i class="sj out" aria-hidden="true"></i>';
 const footswitch = (toggle, name) => (toggle ? `<span class="switch" data-toggle="${toggle}" role="button" aria-label="Encender o apagar ${esc(name)}"><i></i></span>` : '');
 
-function realStomp({ id, name, on, sub, toggle, knobs }) {
-  const c = CAT[id] || CAT.input;
+// Perilla de adorno (los ajustes que quedaron fijos en la captura NAM): a las 12, sin control.
+const fixedKnob = (label, cls) => `<span class="kw fixed${cls}" title="Fijo en la captura"><span class="kn"><i></i></span><small>${esc(label)}</small></span>`;
+function realStomp({ id, name, on, sub, toggle, knobs, look, title }) {
+  const c = CAT[id] || CAT.input, L = look ? PEDAL_LOOKS[look] : null;
   // El EQ no tiene footswitch: su perilla de volumen ocupa ese sitio.
   const big = id === 'eq' && knobs.length > 4 ? knobs[knobs.length - 1] : null;
-  const row = big ? knobs.slice(0, -1) : knobs;
-  return `<button type="button" class="fx real${on ? ' is-on' : ''}${sub === 'Vacío' ? ' empty' : ''}" data-fx="${id}" style="--c:${c.color}" aria-label="${esc(name)}">
-    <div class="rs k${Math.min(row.length, 4)}">${screws}${jacks}<span class="led" aria-hidden="true"></span>
-      <div class="kr">${row.map((x) => knob(x, row.length > 2 ? ' sm' : '')).join('')}</div>
-      <div class="plate"><b>${esc(name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</div>
+  let row = big ? knobs.slice(0, -1) : knobs, rowHtml;
+  if (L) {
+    // Pedal con aspecto: sus perillas de siempre; la de nivel es la que funciona (la última de la lista).
+    const n = L.labels.length, cls = n > 2 ? ' sm' : '';
+    rowHtml = L.labels.map((lab, i) => (i === n - 1 || (n === 1) ? knob({ ...row[0] }, cls).replace(/<small>[^<]*<\/small>/, `<small>${esc(lab)}</small>`) : fixedKnob(lab, cls))).join('');
+    row = L.labels;
+  } else rowHtml = row.map((x) => knob(x, row.length > 2 ? ' sm' : '')).join('');
+  const style = L ? `--c:${L.color};--ink:${L.ink}` : `--c:${c.color}`;
+  return `<button type="button" class="fx real${on ? ' is-on' : ''}${sub === 'Vacío' ? ' empty' : ''}" data-fx="${id}" style="${style}" aria-label="${esc(name)}">
+    <div class="rs k${Math.min(row.length, 4)}${L ? ` look kn-${L.knob}${L.finish ? ' fin-' + L.finish : ''}` : ''}">${screws}${jacks}<span class="led" aria-hidden="true"></span>
+      <div class="kr">${rowHtml}</div>
+      <div class="plate"><b>${esc(title || name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</div>
       ${big ? `<div class="kr big">${knob(big)}</div>` : footswitch(toggle, name)}
     </div></button>`;
 }
-function realAmp({ on, title, sub, refs, toggle, knobs, brand }) {
+function realAmp({ on, title, sub, refs, toggle, knobs, brand, look }) {
+  const L = AMP_LOOKS[look] || AMP_LOOKS.brit;
+  // Panel con sus perillas de siempre; la última (la de nivel) es la que funciona si hay una sola real.
+  const panel = knobs.length === 1 ? L.labels.map((lab, i) => (i === L.labels.length - 1 ? knob(knobs[0], ' xs').replace(/<small>[^<]*<\/small>/, `<small>${esc(lab)}</small>`) : fixedKnob(lab, ' xs'))).join('') : knobs.map((x) => knob(x, ' xs')).join('');
   return `<button type="button" class="fx real${on ? ' is-on' : ''}" data-fx="amp" aria-label="Amplificador">
-    <div class="ra"><span class="handle" aria-hidden="true"></span>${corners}${jacks}
-      <div class="ra-panel"><span class="ra-brand">${esc(brand)}</span><div class="kr">${knobs.map((x) => knob(x, ' xs')).join('')}</div>
+    <div class="ra amp-${look in AMP_LOOKS ? look : 'brit'}"><span class="handle" aria-hidden="true"></span>${corners}${jacks}
+      <div class="ra-panel"><span class="ra-brand">${esc(brand)}</span><div class="kr">${panel}</div>
         ${toggle ? `<span class="ra-power" data-toggle="${toggle}" role="button" aria-label="Encender o apagar el ampli"><span class="led jewel"></span></span>` : '<span class="led jewel"></span>'}</div>
       <div class="ra-grill"><div class="ra-logo"><b${refs ? ' data-ref="amp-name"' : ''}>${esc(title)}</b><small>${esc(sub)}</small></div></div>
     </div></button>`;

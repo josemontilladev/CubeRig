@@ -90,7 +90,7 @@
     };
     const power = !L.engine ? '<p class="notice">El motor de audio no está disponible en el PC.</p>'
       : `<div class="power"><button type="button" class="btn ${L.running ? 'btn-stop' : 'btn-primary'}" data-power${L.starting ? ' disabled' : ''}>${L.starting ? 'Arrancando…' : L.running ? 'Parar audio' : 'Encender audio'}</button>
-        <div class="meters"><div class="meter">IN<div><i data-meter="in"></i></div></div><div class="meter">OUT<div><i data-meter="out"></i></div></div></div>
+        <div class="meters"><div class="meter">IN<div><i data-meter="in"></i></div></div><div class="meter">Out<div><i data-meter="out"></i></div></div></div>
         <div class="lat" data-lat>${esc(L.latency || (L.running ? '' : 'Audio parado'))}</div></div>`;
     const SC = L.scenes;
     const scenes = SC ? `<div class="hint"><b>Escena</b><span>${SC.footswitches ? 'También con los footswitches A · B · C' : 'Pisa A, B o C con la pedalera conectada'} ${SC.names.length > 3 ? '· repisa = banco siguiente' : ''}</span></div>

@@ -369,6 +369,7 @@ E?.onStoreWav?.(async ({ file, name }) => {
     const key = await E.libPut('ir', floatsToBase64(ir.samples), name);
     irSamples.set(key, ir.samples);
     dlAdd({ name, kind: 'ir', key, file: name });
+    window.dispatchEvent(new CustomEvent('cuberig:lib', { detail: { kind: 'ir', key, name } }));
   } catch (err) { dlAdd({ name, error: 'IR no válida: ' + err.message, file: name }); }
 });
 
@@ -621,7 +622,7 @@ function paintScenes() {
   t.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>‹</button><span><small>Banco</small><b>${b + 1}</b><small>de ${nb}</small></span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>›</button></div>${tabs}`;
   const a = $('#lt-scene-actions');
   const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${sceneLabel(i)}${isDefaultName(x.name) ? '' : ` (${esc(x.name)})`}</button>`)).join('');
-  a.innerHTML = `<span class="lt-fs-state">${fs ? `<i class="dot on"></i>Footswitches activos${nb > 1 ? ' · repisa para cambiar de banco' : ''}` : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
+  a.innerHTML = `<span class="lt-fs-state">${fs ? `<i class="dot on"></i>Footswitches activos${nb > 1 ? ' · repisa para cambiar de banco' : ''} · doble B: modo pedalera` : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Conecta la pedalera para usar los footswitches'}</span>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Bancos y copias…</button>
     <div class="menu" hidden><button type="button" data-bankop="add">Añadir banco</button>${nb > 1 ? `<button type="button" data-bankop="del">Quitar el banco ${b + 1}</button>` : ''}<hr>${others}</div></div>`;
 }
@@ -660,7 +661,7 @@ function initScenes() {
     const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else removeBank(); }
   });
   document.addEventListener('pointerdown', (e) => { const m = $('#lt-scene-actions .menu'); if (m && !m.hidden && !e.target.closest('.menu-wrap')) m.hidden = true; });
-  // Footswitches de la pedalera → escenas (modo portátil). A y C a la vez → cambia de modo (en los dos modos).
+  // Footswitches de la pedalera → escenas (modo portátil). Doble pisada en B → cambia de modo (en los dos modos).
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);
     if (e.type === 'state') { watchFs(); if (S.mode === 'laptop') paintScenes(); }
@@ -678,26 +679,28 @@ function onWindowDrop(e) {
   return true;
 }
 
-// Vigilancia de footswitches: rápida en modo portátil (escenas), más tranquila en modo pedalera (solo A+C y secciones).
-const FS_PAUSE_PEDAL = 200;
+// Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera algo más tranquila
+// (solo hace falta ver la doble pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
+const FS_PAUSE_PEDAL = 60;
 const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
-// A+C: la pedalera ve dos pisadas casi juntas. La primera ya cambió de escena: se deshace y se cambia de modo.
-const combo = { A: 0, C: 0, before: null, at: 0 };
+// Doble pisada en B (menos de medio segundo) → cambia de modo. La primera pisada ya cambió de escena:
+// se deshace. En la pedalera, B se enciende y se apaga, así que su sección queda como estaba.
+const DOUBLE_MS = 500;
+const dbl = { at: 0, before: null };
 function onFootswitch(e) {
-  const now = performance.now(), win = S.mode === 'laptop' ? 450 : 650;
-  if (e.fs === 'A' || e.fs === 'C') {
-    const other = e.fs === 'A' ? 'C' : 'A';
-    if (now - combo[other] < win) {
-      combo.A = combo.C = 0;
-      if (S.mode === 'laptop' && combo.before != null && now - combo.at < win + 100) setScene(combo.before, 'footswitch');
+  const now = performance.now();
+  if (e.fs === 'B') {
+    if (now - dbl.at < DOUBLE_MS) {
+      dbl.at = 0;
+      if (S.mode === 'laptop' && dbl.before != null) setScene(dbl.before, 'footswitch');
       const next = S.mode === 'laptop' ? 'pedal' : 'laptop';
       setMode(next); e.combo = next;
-      toast(next === 'laptop' ? 'A + C: modo portátil (NAM)' : 'A + C: modo pedalera');
+      toast(next === 'laptop' ? 'Doble B: modo portátil (NAM)' : 'Doble B: modo pedalera');
       return;
     }
-    combo[e.fs] = now;
+    dbl.at = now; dbl.before = S.mode === 'laptop' ? S.sc.active : null;
   }
-  if (S.mode === 'laptop') { combo.before = S.sc.active; combo.at = now; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
+  if (S.mode === 'laptop') { footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
 }
 
 export function setMode(mode) {

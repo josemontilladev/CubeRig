@@ -207,6 +207,7 @@ function irPanelHtml() {
       <div class="irpanel-side"><b class="irside-t">Usa tu propia IR</b><span class="note">Un WAV de gabinete (TONE3000, Celestion, OwnHammer…). CubeRig lo pasa a 48 kHz y lo ajusta a las 512 muestras de la pedalera. También puedes arrastrarlo a la ventana.</span>
         <button type="button" class="btn btn-primary" data-ir="pick">Importar WAV…</button>
         ${libSelect()}
+        <button type="button" class="btn btn-ghost" data-ir="store">${icon('download')}Descargar IR (TONE3000)</button>
         ${rec && !rec.empty ? '<button type="button" class="btn btn-ghost" data-ir="export">Exportar esta IR (WAV)</button>' : ''}
         ${n > 0 && slotChanged(n) ? `<button type="button" class="btn btn-ghost" data-ir="restore" data-n="${n}"${dev.state.connected && !S.irSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Volver a la IR original'}</button>` : ''}</div></div>`;
   }
@@ -277,7 +278,7 @@ function renderDetail() {
   d.innerHTML = `<div class="detail-info"><small>Efecto</small><h2>${icon(CAT[fx.id]?.icon || 'gate')}${esc(fx.name)}</h2><p>${esc(fx.desc)}</p>
       ${fx.sw ? `<button type="button" class="onoff${isOn(fx) ? ' on' : ''}" data-onoff="${fx.id}">${isOn(fx) ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
     <div class="detail-ctl"><div class="knobs" data-ref="knobs"></div>
-      ${models ? `<div class="models"><span>${fx.model === 'type' ? 'Modelo' : 'Gabinete'}</span>${models.map((m, i) => `<button type="button" class="chip${P()[fx.model] === i ? ' on' : ''}" data-model="${i}">${esc(m)}</button>`).join('')}</div>` : ''}
+      ${models ? `<div class="models"><span>${fx.model === 'type' ? 'Modelo' : 'Gabinete'}</span><div class="seg" role="group">${models.map((m, i) => `<button type="button" class="chip${P()[fx.model] === i ? ' on' : ''}" data-model="${i}">${esc(m)}</button>`).join('')}</div></div>` : ''}
       ${fx.id === 'amp' ? '<span class="note">Nombres de los modelos provisionales: compáralos con la pedalera y dime cuál es cuál.</span>' : ''}
       ${fx.id === 'cab' ? irPanelHtml() : ''}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
@@ -295,6 +296,7 @@ function renderDetail() {
   d.querySelector('[data-ir="save"]')?.addEventListener('click', saveImportedIr);
   d.querySelector('[data-ir="restore"]')?.addEventListener('click', (e) => restoreSlot(+e.currentTarget.dataset.n));
   d.querySelector('[data-ir="slot"]')?.addEventListener('change', (e) => { S.irSlot = +e.target.value; const b = d.querySelector('[data-ir="save"]'); });
+  d.querySelector('[data-ir="store"]')?.addEventListener('click', () => { const u = 'https://www.tone3000.com/search?gear=ir'; const E = window.cuberigEngine; if (E?.openStore) E.openStore(u); else window.open(u); });
   d.querySelector('[data-ir="lib"]')?.addEventListener('change', (e) => { if (e.target.value) useLibIr(e.target.value); });
   if (fx.id === 'cab' && S.libIrs == null) { S.libIrs = []; loadLibIrs(); }
   d.querySelector('[data-ir="export"]')?.addEventListener('click', () => {
@@ -434,6 +436,12 @@ document.querySelectorAll('[data-view]').forEach((b) => { b.innerHTML = icon(b.d
 const paintViews = () => document.querySelectorAll('[data-view]').forEach((b) => { const on = b.dataset.view === (document.body.classList.contains('view-real') ? 'real' : 'modern'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
 window.addEventListener('cuberig:view', () => { paintViews(); renderChain(); });
 document.body.classList.toggle('view-real', VIEW === 'real'); paintViews();
+// Una IR descargada de TONE3000 llega a la biblioteca: en modo pedalera se abre lista para probar o guardar.
+window.addEventListener('cuberig:lib', async (e) => {
+  if (e.detail?.kind !== 'ir') return;
+  await loadLibIrs();
+  if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(e.detail.key); }
+});
 window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // En modo pedalera, al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };

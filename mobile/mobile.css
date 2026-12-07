@@ -3,7 +3,7 @@
   --bg: #0b0b0c; --card: #121213; --card2: #151516; --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
   --text: #eef3f2; --dim: rgba(238, 243, 242, .62); --dim2: rgba(238, 243, 242, .42);
   --accent: #f0b24a; --teal: #5fd3c7; --ok: #3ddc84; --danger: #ff6b62;
-  --display: 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --display: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--bg); }
@@ -13,7 +13,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -14px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   background: rgba(11, 28, 29, .94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; font: 700 23px/1 var(--display); letter-spacing: -.015em; }
+.brand { display: flex; align-items: center; font: 600 23px/1 var(--display); letter-spacing: -.015em; }
 .brand-mark { width: 30px; height: 30px; margin-right: 8px; border-radius: 8px; }
 .brand b { color: var(--teal); }
 .conn { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
@@ -47,7 +47,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Pestañas de presets */
 .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .presets button { height: 50px; border: 1px solid var(--line); border-radius: 11px; background: rgba(255, 255, 255, .03); color: var(--dim); text-align: left; padding: 0 12px; display: flex; gap: 8px; align-items: center; min-width: 0; }
-.presets button b { font: 700 18px var(--display); color: var(--dim2); }
+.presets button b { font: 600 18px var(--display); color: var(--dim2); }
 .presets button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .presets button.on { background: var(--card); border-color: rgba(95, 211, 199, .5); color: var(--text); }
 .presets button.on b { color: var(--teal); }
@@ -105,4 +105,4 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .bank { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; }
 .bank button { width: 52px; height: 42px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .05); color: var(--text); font: 600 22px/1 var(--display); }
 .bank span { color: var(--dim); font-weight: 600; }
-.bank b { color: var(--teal); font: 700 18px var(--display); }
+.bank b { color: var(--teal); font: 600 18px var(--display); }

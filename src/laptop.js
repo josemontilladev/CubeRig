@@ -33,6 +33,7 @@ const PROFILES = [
 
 const BLOCKS = [
   { id: 'input', name: 'Entrada', kind: 'stomp', color: '#5b6770', desc: 'Nivel de la guitarra y puerta de ruido. La puerta va antes del ampli: corta el zumbido sin tocar el sonido mientras tocas. «Mantener» y «Cierre» respetan el final de las notas; «Atenuación» dice cuánto baja el ruido.' },
+  { id: 'comp', name: 'Comp', kind: 'stomp', desc: 'Compresor de estudio, en paralelo: iguala la pegada y alarga las notas sin aplastar el ataque. Va después de la puerta, así que no sube el ruido.' },
   { id: 'pedal', name: 'Pedal', kind: 'stomp', color: '#3f9b5a', desc: 'Un pedal capturado con NAM: overdrive, distorsión, fuzz o boost (por ejemplo de TONE3000). Va antes del ampli, como en un equipo real.' },
   { id: 'pedal2', name: 'Pedal 2', kind: 'stomp', color: '#3f9b5a', desc: 'Otro pedal NAM de la biblioteca. Arrástralo para cambiarlo de sitio; el interruptor lo enciende o lo apaga.' },
   { id: 'pedal3', name: 'Pedal 3', kind: 'stomp', color: '#3f9b5a', desc: 'Otro pedal NAM de la biblioteca. Arrástralo para cambiarlo de sitio; el interruptor lo enciende o lo apaga.' },
@@ -45,6 +46,8 @@ const BLOCKS = [
 ];
 // Ambiente: siempre al final de la cadena (no se reordena).
 const AMBIENT = ['delay', 'reverb'];
+// Bloques fijos con su interruptor propio (no se reordenan): el compresor al principio y el ambiente al final.
+const SWITCHED = ['comp', ...AMBIENT];
 
 // Bloques que se pueden reordenar (la entrada va siempre primero).
 // Hasta 3 pedales NAM («pedal», «pedal2», «pedal3»); el ampli, el gabinete y el EQ están siempre.
@@ -56,11 +59,12 @@ const validOrder = (o) => Array.isArray(o) && new Set(o).size === o.length && o.
 const catOf = (id) => CAT[isPedal(id) ? 'pedal' : id];
 // Rangos de cada ajuste (para la ventana y para lo que llega del móvil).
 export const LT_RANGES = {
-  input: [-24, 24], gate: [-96, -20], gateHold: [0, 1000], gateRelease: [10, 1000], gateRange: [-90, -6], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
+  input: [-24, 24], gate: [-96, -20], gateHold: [0, 1000], gateRelease: [10, 1000], gateRange: [-90, -6],
+  compSustain: [0, 100], compAttack: [1, 50], compLevel: [-12, 12], compBlend: [0, 100], lowCut: [20, 300], highCut: [3000, 16000], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
   delayMs: [60, 1200], delayFb: [0, 90], delayMix: [0, 100], delayTone: [1.5, 10], delayMod: [0, 100],
   reverbDecay: [0.5, 12], reverbMix: [0, 100], reverbPre: [0, 100], reverbTone: [1.5, 12],
 };
-const LT_BOOLS = ['gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn', 'delayOn', 'reverbOn'];
+const LT_BOOLS = ['compOn', 'gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn', 'delayOn', 'reverbOn'];
 
 // ── Escenas ──────────────────────────────────────────────────────────────
 // 3 escenas; cada una es un sonido completo (modelos, IR, ajustes y orden). Los footswitches
@@ -69,7 +73,8 @@ const LT_BOOLS = ['gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn',
 export const SCENE_N = 3;      // escenas por banco (una por footswitch)
 const MAX_BANKS = 20;
 const FS_LETTERS = ['A', 'B', 'C'];
-const DEF_P = { input: 0, gate: -62, gateOn: true, gateHold: 150, gateRelease: 150, gateRange: -80, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0,
+const DEF_P = { input: 0, gate: -62, gateOn: true, gateHold: 150, gateRelease: 150, gateRange: -80,
+  compOn: false, compSustain: 40, compAttack: 10, compLevel: 0, compBlend: 70, lowCut: 70, highCut: 9500, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0,
   delayOn: false, delayMs: 380, delayFb: 30, delayMix: 25, delayTone: 4.5, delayMod: 20, delaySub: 0.75,
   reverbOn: false, reverbDecay: 2.5, reverbMix: 25, reverbPre: 20, reverbTone: 6 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -206,11 +211,11 @@ function addBank() {
 // Banco Worship: clean con ambiente, lead con mucho delay y reverb, y overdrive, con lo que haya en la biblioteca.
 const WORSHIP = [
   { name: 'Clean ambiente', amp: ['deluxe-a2', 'deluxe', 'twin reverb', 'clean', 'ac30'], pedal: null, cab: ['us deluxe', 'deluxe reverb', 'twin reverb 2x12'],
-    p: { gate: -70, bass: -1, mid: 0, treble: 2, presence: 1, volume: -7, delayOn: true, delayMs: 450, delayFb: 28, delayMix: 20, delayTone: 4, delayMod: 25, delaySub: 0.75, reverbOn: true, reverbDecay: 3.5, reverbMix: 30, reverbPre: 25, reverbTone: 6 } },
+    p: { gate: -70, gateHold: 150, gateRelease: 200, gateRange: -70, compOn: true, compSustain: 45, compAttack: 15, compBlend: 60, compLevel: 0, bass: -1, mid: 0, treble: 1.5, presence: 1, lowCut: 90, highCut: 8500, volume: -7.5, delayOn: true, delayMs: 450, delayFb: 25, delayMix: 18, delayTone: 4, delayMod: 25, delaySub: 0.75, reverbOn: true, reverbDecay: 4, reverbMix: 32, reverbPre: 30, reverbTone: 5.5 } },
   { name: 'Lead ambiente', amp: ['deluxe-a2', 'deluxe', 'twin reverb', 'clean'], pedal: ['klon · g6', 'klon', 'od808', 'od-808', 'ts9', 'tube screamer', 'overdrive'], cab: ['us deluxe', 'deluxe reverb', 'twin reverb 2x12'],
-    p: { gate: -66, bass: -2, mid: 2, treble: 1, presence: 1, volume: -5, pedalLevel: 0, delayOn: true, delayMs: 450, delayFb: 42, delayMix: 35, delayTone: 4.5, delayMod: 30, delaySub: 0.75, reverbOn: true, reverbDecay: 6, reverbMix: 40, reverbPre: 40, reverbTone: 5.5 } },
+    p: { gate: -66, gateHold: 150, gateRelease: 200, gateRange: -75, compOn: true, compSustain: 35, compAttack: 20, compBlend: 50, compLevel: 0, bass: -2, mid: 2, treble: 1, presence: 1, lowCut: 100, highCut: 8000, volume: -8.5, pedalLevel: 0, delayOn: true, delayMs: 450, delayFb: 40, delayMix: 33, delayTone: 4.2, delayMod: 30, delaySub: 0.75, reverbOn: true, reverbDecay: 6.5, reverbMix: 40, reverbPre: 45, reverbTone: 5 } },
   { name: 'Overdrive', amp: ['jcm2000 crunch', 'jcm2000', 'jcm', 'crunch', 'plexi'], pedal: ['od808', 'od-808', 'ts9', 'tube screamer', 'klon'], cab: ['brit 67', 'greenback', '1960 4x12'],
-    p: { gate: -60, bass: -1, mid: 1, treble: 0, presence: 1, volume: -8, pedalLevel: -3, delayOn: true, delayMs: 450, delayFb: 20, delayMix: 14, delayTone: 3.5, delayMod: 15, delaySub: 0.75, reverbOn: true, reverbDecay: 2.2, reverbMix: 20, reverbPre: 15, reverbTone: 5 } },
+    p: { gate: -62, gateHold: 100, gateRelease: 120, gateRange: -80, compOn: false, bass: -1, mid: 1, treble: 0, presence: 1, lowCut: 100, highCut: 7500, volume: -5, pedalLevel: -3, delayOn: true, delayMs: 450, delayFb: 18, delayMix: 12, delayTone: 3.5, delayMod: 15, delaySub: 0.75, reverbOn: true, reverbDecay: 2.2, reverbMix: 18, reverbPre: 15, reverbTone: 5 } },
 ];
 const CAB_PICK = ['dauntless', '2x12', '1x12', 'v30', 'greenback', 'blue'];
 async function addWorshipBank(auto = false) {
@@ -231,9 +236,13 @@ async function addWorshipBank(auto = false) {
     scenes.push({ name: w.name, p: { ...DEF_P, ...w.p, pedalOn: !!pedal, cabOn: !!cab }, order: [...MOVABLE], amp, pedal, pedal2: null, pedal3: null, cab });
   }
   // Si solo hay un banco y está vacío (sin modelos), el Worship ocupa su lugar; si no, va en un banco nuevo.
+  const names = WORSHIP.map((w) => w.name);
+  let at = -1;
+  for (let b = 0; b < banks(); b++) if (names.every((n, j) => S.sc.list[b * SCENE_N + j]?.name === n)) { at = b * SCENE_N; break; }
+  if (auto && at >= 0) { S.sc.list.splice(at, SCENE_N, ...scenes); S.sc.active = -1; setScene(at, 'bank'); pushAll(); prune(); noteLibrary(); toast(`Banco Worship ${bankOf(at) + 1} actualizado: compresor, cortes y volúmenes igualados`); return true; }
   const empty = banks() === 1 && S.sc.list.every((x) => !NAM_SLOTS.some((k) => x[k]?.key) && !x.cab?.key);
   if (!empty && banks() >= MAX_BANKS) { toast(`Como mucho ${MAX_BANKS} bancos`, true); return false; }
-  const at = empty ? 0 : S.sc.list.length;
+  at = empty ? 0 : S.sc.list.length;
   S.sc.list.splice(at, empty ? SCENE_N : 0, ...scenes);
   S.sc.active = -1;
   setScene(at, 'bank');
@@ -281,7 +290,7 @@ E?.on((ev) => {
   if (ev.ev === 'ready') {
     send({ cmd: 'devices' }); pushAll();
     // Una sola vez: crea el banco Worship con lo que haya en la biblioteca.
-    if (!ld('cuberig.worship.lt', false)) addWorshipBank(true).then((ok) => { if (ok) sv('cuberig.worship.lt', true); });
+    if (!ld('cuberig.worship.lt2', false)) addWorshipBank(true).then((ok) => { if (ok) { sv('cuberig.worship.lt', true); sv('cuberig.worship.lt2', true); } });
   }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
@@ -507,10 +516,12 @@ function paintMeters() {
   set('in', S.running ? S.meter.in : -120); set('out', S.running ? S.meter.out : -120);
   const c = document.querySelector('[data-ref="cpu"]'); if (c) c.textContent = S.running ? `Procesador ${Math.round((S.meter.cpu || 0) * 100)} %` : '';
   const g = document.querySelector('[data-fx="input"]'); if (g) g.classList.toggle('gate-closed', S.running && S.p.gateOn && !S.meter.gate);
+  const gr = document.querySelector('#lt-detail [data-ref="gr"]'); if (gr) gr.textContent = !S.p.compOn ? 'Compresor apagado' : S.running ? `Compresión: −${(S.meter.comp || 0).toFixed(1).replace('.', ',')} dB` : 'Enciende el audio para ver cuánto comprime';
 }
 
-const isOn = (b) => (isPedal(b.id) ? S.p[b.id + 'On'] && !!S[b.id] : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : AMBIENT.includes(b.id) ? !!S.p[b.id + 'On'] : true);
+const isOn = (b) => (isPedal(b.id) ? S.p[b.id + 'On'] && !!S[b.id] : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : SWITCHED.includes(b.id) ? !!S.p[b.id + 'On'] : true);
 const fmtMs = (v) => Math.round(v) + ' ms', fmtS = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' s', fmtPct = (v) => Math.round(v) + ' %', fmtKhz = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' kHz';
+const compSub = () => (S.p.compOn ? `${fmtPct(S.p.compSustain)} · ${fmtPct(S.p.compBlend)}` : 'Apagado');
 const ambSub = (id) => (id === 'delay' ? `${fmtMs(S.p.delayMs)} · ${fmtPct(S.p.delayMix)}` : `${fmtS(S.p.reverbDecay)} · ${fmtPct(S.p.reverbMix)}`);
 const ltKnob = (k) => ({ k, r: knobAngle(S.p[k], LT_RANGES[k][0], LT_RANGES[k][1]) });
 const fmtDbShort = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' dB';
@@ -524,12 +535,13 @@ function blockHtml(b) {
     if (!m) return stompHtml({ id: b.id, name: b.name, on, sub: 'Vacío', knobs: [ltKnob(b.id + 'Level')] });
     return stompHtml({ id: b.id, name: b.name, title: m.meta?.gear || shortName(m), on, sub: '', knobs: [ltKnob(b.id + 'Level')], look: pedalLook(m) });
   }
+  if (b.id === 'comp') return stompHtml({ id: 'comp', name: 'Comp', on, sub: compSub(), knobs: ['compSustain', 'compBlend'].map(ltKnob) });
   if (AMBIENT.includes(b.id)) return stompHtml({ id: b.id, name: b.name, on, sub: ambSub(b.id), knobs: (b.id === 'delay' ? ['delayMs', 'delayFb', 'delayMix'] : ['reverbDecay', 'reverbMix']).map(ltKnob) });
   return stompHtml({ id: b.id, name: 'EQ', on, toggle: false, sub: `Volumen ${fmtDbShort(S.p.volume)}`, knobs: ['bass', 'mid', 'treble', 'presence', 'volume'].map(ltKnob) });
 }
 function paintChain() {
   const c = $('#lt-chain'); if (!c) return;
-  const blocks = [BLOCKS[0], ...S.order.map((id) => BLOCKS.find((b) => b.id === id)), ...AMBIENT.map((id) => BLOCKS.find((b) => b.id === id))];
+  const blocks = [BLOCKS[0], BLOCKS.find((b) => b.id === 'comp'), ...S.order.map((id) => BLOCKS.find((b) => b.id === id)), ...AMBIENT.map((id) => BLOCKS.find((b) => b.id === id))];
   c.innerHTML = `${meterHtml('in', 'In')}${blocks.map(blockHtml).join('')}${meterHtml('out', 'Out')}`;
   c.querySelector('.fx-out')?.classList.toggle('sel', S.sel === 'out');
   c.querySelectorAll('.fx').forEach((b) => {
@@ -550,6 +562,7 @@ function setP(k, v) {
   S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v });
   if (LT_RANGES[k]) document.querySelectorAll(`#lt-chain .mini[data-k="${k}"]`).forEach((m) => m.style.setProperty('--r', ltKnob(k).r));
   // Subtítulos que dependen de un valor (puerta, volumen) al día sin repintar la cadena.
+  if (/^comp/.test(k)) { const el = document.querySelector(`#lt-chain [data-fx="comp"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = compSub(); }
   if (/^(delay|reverb)/.test(k)) { const id = k.startsWith('delay') ? 'delay' : 'reverb', el = document.querySelector(`#lt-chain [data-fx="${id}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = ambSub(id); }
   if (k === 'gate' || k === 'volume') { const el = document.querySelector(`#lt-chain [data-fx="${k === 'gate' ? 'input' : 'eq'}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = k === 'gate' ? (S.p.gateOn ? `Puerta ${v} dB` : 'Puerta apagada') : `Volumen ${fmtDbShort(v)}`; }
 }
@@ -880,7 +893,7 @@ export const laptopRemote = {
 let paintQueued = false;
 function schedulePaint() { if (paintQueued) return; paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintChain(); renderDetail(); }); }
 function toggle(id) {
-  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', amp: 'ampOn', cab: 'cabOn', delay: 'delayOn', reverb: 'reverbOn' }[id]; if (!key) return;
+  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', comp: 'compOn', amp: 'ampOn', cab: 'cabOn', delay: 'delayOn', reverb: 'reverbOn' }[id]; if (!key) return;
   setP(key, !S.p[key]); paintChain(); if (S.sel === id) renderDetail(); paintLib();
 }
 
@@ -968,7 +981,7 @@ function renderDetail() {
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(catOf(b.id)?.icon || (b.id === 'out' ? 'out' : 'gate'))}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
       ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}
-      ${AMBIENT.includes(b.id) ? `<button type="button" class="onoff${S.p[b.id + 'On'] ? ' on' : ''}" data-onoff="${b.id}">${S.p[b.id + 'On'] ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
+      ${SWITCHED.includes(b.id) ? `<button type="button" class="onoff${S.p[b.id + 'On'] ? ' on' : ''}" data-onoff="${b.id}">${S.p[b.id + 'On'] ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
     <div class="detail-ctl">${ctl}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
   const add = (k, label, spec) => { const kb = knob({ label, spec, onInput: (v) => setP(k, v) }); kb.set(S.p[k]); kEl.append(kb.el); };
@@ -980,6 +993,12 @@ function renderDetail() {
     add('gateRelease', 'Cierre', { min: 10, max: 1000, step: 5, def: 150, fmt: fmtMs });
     add('gateRange', 'Atenuación', { min: -90, max: -6, step: 1, def: -80, fmt: (v) => v + ' dB' });
     kEl.insertAdjacentHTML('afterend', `<div class="tap-row"><button type="button" class="btn btn-ghost" data-noise${S.running && !NOISE.on ? '' : ' disabled'}>${icon('gate')}${NOISE.on ? 'Midiendo… no toques' : 'Medir ruido'}</button><span class="note">${S.running ? 'Silencia las cuerdas: deja el umbral justo encima del ruido, en todas las escenas' : 'Enciende el audio para medir el ruido'}</span></div>`);
+  } else if (b.id === 'comp') {
+    add('compSustain', 'Sustain', { min: 0, max: 100, step: 1, def: 40, fmt: fmtPct });
+    add('compAttack', 'Ataque', { min: 1, max: 50, step: 1, def: 10, fmt: fmtMs });
+    add('compBlend', 'Mezcla', { min: 0, max: 100, step: 1, def: 70, fmt: fmtPct });
+    add('compLevel', 'Nivel', { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
+    kEl.insertAdjacentHTML('afterend', '<div class="tap-row"><span class="note" data-ref="gr">Compresión: —</span></div>');
   } else if (b.id === 'out') {
     const kb = knob({ label: 'Master', spec: { min: -30, max: 6, step: 0.5, def: 0, center: 0, fmt: fmtDb }, onInput: setMaster }); kb.set(master); kEl.append(kb.el);
   } else if (b.id === 'delay') {
@@ -996,6 +1015,8 @@ function renderDetail() {
     add('reverbTone', 'Tono', { min: 1.5, max: 12, step: 0.1, def: 6, fmt: fmtKhz });
   } else if (b.id === 'eq') {
     for (const [k, l] of [['bass', 'Graves'], ['mid', 'Medios'], ['treble', 'Agudos'], ['presence', 'Presencia']]) add(k, l, { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
+    add('lowCut', 'Corte graves', { min: 20, max: 300, step: 5, def: 70, fmt: (v) => Math.round(v) + ' Hz' });
+    add('highCut', 'Corte agudos', { min: 3000, max: 16000, step: 100, def: 9500, fmt: (v) => fmtKhz(v / 1000) });
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
   }
   d.querySelector('[data-fixorder]')?.addEventListener('click', () => { const o = S.order.filter((x) => x !== 'cab'); o.splice(o.indexOf('amp') + 1, 0, 'cab'); setOrder(o); renderDetail(); });

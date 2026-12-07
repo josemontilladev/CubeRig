@@ -1,5 +1,4 @@
-- Puerta de ruido con ajustes completos: umbral, mantener, cierre y atenuación. «Medir ruido» deja el umbral justo encima del ruido de tu equipo en todas las escenas. La puerta ya no corta el final de las notas.
-- Volumen master: pulsa «Out» al final de la cadena para subir o bajar todas las escenas a la vez.
-- Modo Portátil: nuevos bloques de Delay y Reverb al final de la cadena. El delay tiene tap tempo con negra, corchea y corchea con puntillo. Las colas siguen sonando al cambiar de escena.
-- Banco Worship: A clean con ambiente, B lead con mucho delay y reverb, C overdrive. Se crea solo la primera vez con los modelos y las IR de tu biblioteca, y se puede volver a añadir desde el menú de bancos.
-- Modo Pedalera: botón «Presets Worship» con los mismos tres sonidos para la Cube Baby. Se cargan en el editor y quedan en la pedalera al pulsar «Guardar en la pedalera».
+- Sonido de estudio en el modo Portátil: nuevo compresor en paralelo (sustain, ataque, mezcla y nivel) justo después de la puerta, y cortes de graves y agudos ajustables en el EQ.
+- Banco Worship renovado: compresor en el clean y el lead, cortes de graves y agudos por escena, y volúmenes igualados con los modelos reales (el lead suena un poco más fuerte para los solos).
+- Puerta de ruido con umbral, mantener, cierre y atenuación, y botón «Medir ruido». Volumen master al pulsar «Out».
+- Delay y reverb de estudio con tap tempo, presets Worship para la pedalera y biblioteca ampliada con muchos modelos NAM e IR.

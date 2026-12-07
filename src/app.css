@@ -690,3 +690,15 @@ select.cs-native { position: absolute !important; width: 1px !important; height:
 .cs-opt.on { color: #9ff0e6; }
 .cs-opt .ic { flex: none; width: 15px; height: 15px; color: #5fd3c7; }
 .cs-opt.off { opacity: .4; cursor: default; }
+
+/* Selector de modelo / gabinete (pedalera): opciones en texto, sin caja ni subrayado; la elegida
+   con fondo suave y un punto del color del bloque */
+.models { flex-direction: column; align-items: flex-start; gap: 8px; }
+.models > span { margin: 0; color: var(--dim2); font-size: 12px; font-weight: 500; }
+.models .seg { gap: 4px; padding: 0; border: 0; background: none; border-radius: 0; }
+.models .chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; color: var(--dim); font-weight: 500; transition: background .15s, color .15s; }
+.models .chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; margin-left: -2px; transition: opacity .15s; }
+.models .chip:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+.models .chip.on { background: rgba(255, 255, 255, .08); color: var(--text); font-weight: 500; box-shadow: none; }
+.models .chip.on::before { opacity: 1; background: var(--kc, var(--accent)); }
+.models + .note, .detail-ctl > .note { color: var(--dim2); font-size: 12px; }

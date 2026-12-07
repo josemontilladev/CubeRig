@@ -331,10 +331,10 @@ function paintStatus() {
   $('#status-sub').textContent = c ? `${dev.state.name} · ${dev.state.port}` : (dev.state.error || 'Modo demo');
   $('#status-sub').title = $('#status-sub').textContent;   // el texto completo, si no cabe
   $('#demo-bar').hidden = c;
-  // Conectado: un icono discreto para volver a leer; sin conectar, el botón principal «Conectar».
+  // Conectado: un icono discreto para volver a leer; sin conectar, el icono de conectar en el color principal.
   const bc = $('#btn-connect');
-  bc.className = c ? 'btn btn-ghost btn-icon' : 'btn btn-primary';
-  bc.innerHTML = c ? icon('refresh') : 'Conectar';
+  bc.className = c ? 'btn btn-ghost btn-icon' : 'btn btn-primary btn-icon';
+  bc.innerHTML = c ? icon('refresh') : icon('link');
   bc.title = c ? 'Volver a leer los presets de la pedalera' : 'Conectar con la Cube Baby';
   bc.setAttribute('aria-label', c ? 'Volver a leer la pedalera' : 'Conectar');
   paintDirty();

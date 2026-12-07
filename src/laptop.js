@@ -408,8 +408,8 @@ function paintTop() {
     <div class="lt-field"><span>Entrada</span><select data-cfg="in">${opt(S.devices.capture, S.cfg.in)}</select></div>
     <div class="lt-field"><span>Salida</span><select data-cfg="out">${opt(S.devices.playback, S.cfg.out)}</select></div>
     <div class="lt-field"><span>Latencia</span><select data-cfg="profile" title="${esc(pr.note)}">${PROFILES.map((p) => `<option value="${p.id}"${p.id === pr.id ? ' selected' : ''}>${p.name}</option>`).join('')}</select></div>
-    <button type="button" class="btn ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''}>${icon('power')}${S.starting ? 'Arrancando…' : live ? 'Parar' : 'Encender'}</button>
-    <button type="button" class="btn btn-ghost lt-tuner${TUN.on ? ' on' : ''}${live ? ' live' : ''}" data-act="tuner"${E ? '' : ' disabled'} aria-pressed="${TUN.on}" title="Afinador · en la pedalera: pisa A tres veces seguidas">${icon('tuner')}<span class="lbl">Afinador</span></button>
+    <button type="button" class="btn btn-icon ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''} title="${S.starting ? 'Encendiendo el audio…' : live ? 'Parar el audio' : 'Encender el audio'}" aria-label="${live ? 'Parar el audio' : 'Encender el audio'}">${icon('power')}</button>
+    <button type="button" class="btn btn-ghost btn-icon lt-tuner${TUN.on ? ' on' : ''}" data-act="tuner"${E ? '' : ' disabled'} aria-pressed="${TUN.on}" title="Afinador · en la pedalera: pisa A tres veces seguidas" aria-label="Afinador">${icon('tuner')}</button>
     <div class="lt-stats">
       <span class="lt-stat"><i class="dot${live ? ' on' : ''}"></i>${live ? esc(latencyText()) : E ? 'Audio parado' : 'Motor no disponible'}</span>
       ${live ? `<button type="button" class="linkbtn" data-act="measure"${S.busy ? ' disabled' : ''} title="Usa el loopback de la pedalera para cronometrar un clic">${S.busy === 'measure' ? 'Midiendo…' : 'Medir latencia'}</button>` : ''}

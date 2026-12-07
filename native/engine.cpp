@@ -18,6 +18,7 @@
 //   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
 //   {"cmd":"set", "<clave>": valor, …}      (ver Params)
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
+//   {"cmd":"tuner","on":true|false}   afinador: silencia la salida y manda {"ev":"tuner","hz","clarity","db"} 20 veces/s
 //   {"cmd":"quit"}
 //
 // Usa NeuralAmpModelerCore (MIT, Steven Atkinson) y miniaudio (dominio público / MIT-0).
@@ -278,6 +279,13 @@ static void onAudio(ma_device* d, void* pOut, const void* pIn, ma_uint32 frames)
   E.cpu = (float)std::max(load, prev * 0.98);
 }
 
+// Afinador: con él encendido se guarda la entrada (sin ganancia ni puerta) en un anillo y la salida
+// se silencia; el hilo de medidores calcula la nota.
+static constexpr uint32_t TUN_N = 8192;
+static float gTunBuf[TUN_N];
+static std::atomic<uint32_t> gTunW{0};
+static std::atomic<bool> gTuner{false};
+
 // La cadena completa. La usan el audio en directo y el render sin conexión (mismo sonido).
 static void processBlock(const float* in, int inCh, float* out, int outCh, ma_uint32 frames) {
   // Coeficientes nuevos de EQ, si los hay (sin esperar nunca).
@@ -295,10 +303,13 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   const float gA = 1 - std::exp(-1.0f / (0.001f * (float)SR)), gR = 1 - std::exp(-1.0f / (0.08f * (float)SR));
   const float sm = 1 - std::exp(-1.0f / (0.01f * (float)SR));
   float pkIn = E.peakIn.load(), pOutPk = E.peakOut.load();
+  const bool tun = gTuner.load(std::memory_order_relaxed);
+  uint32_t tw = gTunW.load(std::memory_order_relaxed);
 
   // 1) entrada, ganancia y puerta
   for (int i = 0; i < n; i++) {
     float x = in ? in[i * inCh] : 0.0f;
+    if (tun) gTunBuf[tw++ & (TUN_N - 1)] = x;
     float ax = std::fabs(x);
     if (ax > pkIn) pkIn = ax;
     E.sIn += (inT - E.sIn) * sm;
@@ -313,6 +324,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     E.bufA[i] = x * E.gGain;
   }
   E.gateOpenFlag = E.gGain > 0.5f;
+  if (tun) gTunW.store(tw, std::memory_order_release);
 
   // 2) bloques en el orden elegido: pedal NAM, amp NAM, gabinete (con sus filtros) y EQ
   double* cur = E.bufA.data();
@@ -360,6 +372,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     if (x > 0.98f) x = 0.98f + 0.02f * std::tanh((x - 0.98f) / 0.02f);
     if (x < -0.98f) x = -0.98f + 0.02f * std::tanh((x + 0.98f) / 0.02f);
     if (!std::isfinite(x)) x = 0;
+    if (tun) x = 0;   // afinando: en silencio
     float ax = std::fabs(x);
     if (ax > pOutPk) pOutPk = ax;
     for (int c = 0; c < outCh; c++) out[i * outCh + c] = x;
@@ -795,12 +808,55 @@ static void render(const json& c) {
         {"outPeakDb", db(peak)}, {"outRmsDb", db(std::sqrt(sum / in.size()))}, {"nonFinite", bad}, {"nearClip", clip}});
 }
 
+// ── Afinador: nota de los últimos ~85 ms de entrada (método McLeod / NSDF, a 24 kHz) ──
+// Devuelve la frecuencia en Hz (0 si no hay nota clara), la claridad (0–1) y el nivel (dB RMS).
+static float tunerPitch(float& clarity, float& levelDb) {
+  constexpr int N = 4096, M = N / 2;
+  static float x[N], d[M];
+  const uint32_t w = gTunW.load(std::memory_order_acquire);
+  for (int i = 0; i < N; i++) x[i] = gTunBuf[(w - N + i) & (TUN_N - 1)];
+  double s2 = 0;
+  for (int i = 0; i < M; i++) { d[i] = 0.5f * (x[2 * i] + x[2 * i + 1]); s2 += (double)d[i] * d[i]; }
+  levelDb = s2 > 0 ? (float)(10 * std::log10(s2 / M)) : -120.0f;
+  clarity = 0;
+  if (levelDb < -60) return 0;
+  const double fs = SR / 2;
+  const int minLag = (int)(fs / 1200), maxLag = std::min(M / 2, (int)(fs / 55));
+  static float nsdf[M];
+  for (int t = 0; t <= maxLag; t++) {
+    double acf = 0, m = 0;
+    for (int i = 0; i < M - t; i++) { acf += (double)d[i] * d[i + t]; m += (double)d[i] * d[i] + (double)d[i + t] * d[i + t]; }
+    nsdf[t] = m > 0 ? (float)(2 * acf / m) : 0;
+  }
+  // Máximos de cada zona positiva (tras el primer cruce por cero); se queda con el primero
+  // que llega al 90 % del mayor: así no salta a la octava de abajo.
+  int t = minLag; while (t <= maxLag && nsdf[t] > 0) t++;
+  int peaks[64], np = 0; float best = 0;
+  while (t <= maxLag && np < 64) {
+    while (t <= maxLag && nsdf[t] <= 0) t++;
+    int pk = -1;
+    while (t <= maxLag && nsdf[t] > 0) { if (pk < 0 || nsdf[t] > nsdf[pk]) pk = t; t++; }
+    if (pk > 0) { peaks[np++] = pk; best = std::max(best, nsdf[pk]); }
+  }
+  if (!np || best < 0.5f) return 0;
+  int pk = peaks[0];
+  for (int k = 0; k < np; k++) if (nsdf[peaks[k]] >= 0.9f * best) { pk = peaks[k]; break; }
+  double tau = pk;
+  if (pk > 0 && pk < maxLag) {
+    const double a = nsdf[pk - 1], b = nsdf[pk], c = nsdf[pk + 1], den = a - 2 * b + c;
+    if (den != 0) tau = pk + 0.5 * (a - c) / den;
+  }
+  clarity = nsdf[pk];
+  return (float)(fs / tau);
+}
+
 // ── Medidores (20 por segundo) ───────────────────────────────────────────────
 static std::atomic<bool> gQuit{false};
 static void meterThread() {
   while (!gQuit) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     if (!E.running) continue;
+    if (gTuner.load()) { float cl = 0, lv = -120; const float hz = tunerPitch(cl, lv); send({{"ev", "tuner"}, {"hz", hz}, {"clarity", cl}, {"db", lv}}); }
     float pi = E.peakIn.exchange(0), po = E.peakOut.exchange(0);
     auto dbv = [](float v) { return v > 1e-6f ? 20 * std::log10(v) : -120.0f; };
     send({{"ev", "meter"}, {"in", dbv(pi)}, {"out", dbv(po)}, {"gate", E.gateOpenFlag.load()}, {"cpu", E.cpu.load()}});
@@ -834,6 +890,13 @@ int main() {
       else if (cmd == "use") useScene(c);
       else if (cmd == "keep") keepOnly(c);
       else if (cmd == "measure") measure();
+      else if (cmd == "tuner_test") {   // prueba: tono con armónicos de guitarra en el anillo del afinador
+        const double hz = c.value("hz", 110.0);
+        for (uint32_t i = 0; i < TUN_N; i++) { const double ph = 2 * 3.14159265358979 * hz * i / SR; gTunBuf[i] = (float)(0.15 * std::sin(ph) + 0.2 * std::sin(2 * ph + 0.3) + 0.08 * std::sin(3 * ph + 1.1) + 0.04 * std::sin(4 * ph)); }
+        gTunW = TUN_N; float cl = 0, lv = 0; const float f = tunerPitch(cl, lv);
+        send({{"ev", "tuner_test"}, {"in", hz}, {"hz", f}, {"clarity", cl}, {"db", lv}});
+      }
+      else if (cmd == "tuner") { gTuner = c.value("on", false); send({{"ev", "tuner"}, {"on", gTuner.load()}, {"hz", 0}}); }
       else if (cmd == "render") render(c);
       else if (cmd == "quit") break;
       else sendError("cmd", "Orden desconocida: " + cmd);

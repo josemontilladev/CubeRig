@@ -333,6 +333,38 @@ button.status:hover, button.status[aria-expanded="true"] { background: rgba(255,
 .scene-flash { position: fixed; left: 50%; top: 42%; z-index: 30; transform: translate(-50%, -50%) scale(.96); padding: 18px 34px; border-radius: 18px; background: rgba(24, 24, 25, .95); border: 1px solid rgba(95, 211, 199, .5);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .55); text-align: center; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
 .scene-flash.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+/* Afinador: grande, para leerlo de pie; el color dice si está afinada (verde), cerca (ámbar) o lejos */
+.tuner { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(5, 5, 6, .62); animation: tn-in .15s ease-out; }
+@keyframes tn-in { from { opacity: 0; } }
+.tuner[hidden] { display: none; }
+.tn-box { --tc: var(--dim2); width: min(600px, 100%); padding: 18px 26px 22px; border-radius: 20px; background: #161617; border: 1px solid var(--line2); box-shadow: 0 24px 70px rgba(0, 0, 0, .6); text-align: center; transition: border-color .2s; }
+.tn-box.ok { --tc: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.tn-box.near { --tc: #f0b24a; }
+.tn-box.far { --tc: #ff7a6e; }
+.tn-head { display: flex; align-items: center; gap: 9px; text-align: left; }
+.tn-head .ic { width: 20px; height: 20px; color: var(--dim); }
+.tn-head b { font: 600 16px var(--display); }
+.tn-head small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim2); font-size: 12.5px; }
+.tn-note { margin: 14px 0 6px; }
+.tn-note b { display: block; color: var(--tc); font: 600 120px/1 var(--display); font-variant-numeric: tabular-nums; transition: color .15s; }
+.tn-note sub { margin-left: 4px; color: var(--dim2); font-size: 34px; font-weight: 500; vertical-align: baseline; }
+.tn-note small { display: block; margin-top: 6px; color: var(--dim); font: 500 17px var(--body); }
+.tn-scale { position: relative; height: 56px; margin: 18px 6px 4px; border-bottom: 1px solid var(--line2); }
+.tn-tick { position: absolute; bottom: 0; width: 1px; height: 12px; margin-left: -.5px; background: rgba(255, 255, 255, .22); }
+.tn-tick.mid { height: 30px; width: 2px; margin-left: -1px; background: var(--ok); opacity: .7; }
+.tn-lbl { position: absolute; bottom: -20px; color: var(--dim2); font-size: 11px; }
+.tn-lbl.l { left: 0; } .tn-lbl.r { right: 0; }
+.tn-needle { position: absolute; left: 50%; bottom: 0; width: 4px; height: 50px; margin-left: -2px; border-radius: 3px; background: var(--tc); box-shadow: 0 0 14px color-mix(in srgb, var(--tc) 60%, transparent); transition: left .12s ease-out, background .15s; }
+.tn-box:is(.idle, .wait) .tn-needle { opacity: .25; left: 50% !important; }
+.tn-read { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; color: var(--dim); font-size: 14px; }
+.tn-read span:first-child { color: var(--tc); font-weight: 600; }
+.tn-hint { margin: 16px 0 0; color: var(--dim2); font-size: 12.5px; }
+.lt-tuner.on { color: #9ff0e6; border-color: rgba(95, 211, 199, .55); background: rgba(95, 211, 199, .1); }
+.lt-tuner { display: inline-flex; align-items: center; }
+/* Con el audio en marcha la barra lleva más cosas: el afinador queda solo con su icono */
+@media (max-width: 1700px) { .lt-tuner.live { width: 40px; padding: 0; justify-content: center; } .lt-tuner.live .lbl { display: none; } .lt-tuner.live .ic { margin-right: 0; } }
+.lt-tuner .ic { width: 17px; height: 17px; margin-right: 6px; }
+@media (max-height: 560px) { .tn-note b { font-size: 84px; } .tn-scale { margin-top: 10px; } }
 .scene-flash small { display: block; color: var(--bk, #5fd3c7); font: 600 13px var(--body); }
 .scene-flash b { display: block; margin-top: 2px; font: 600 34px/1.15 var(--display); white-space: nowrap; }
 .scene-flash { border-color: color-mix(in srgb, var(--bk, #5fd3c7) 55%, transparent); }
@@ -389,7 +421,8 @@ button.status:hover, button.status[aria-expanded="true"] { background: rgba(255,
   .lt-board { min-height: 200px; }
   .lt-top { flex-wrap: nowrap; }
   .lt-top :is(select, .csel) { min-width: 0; }
-  .lt-store .lbl { display: none; }
+  .lt-store .lbl, .lt-tuner .lbl { display: none; }
+  .lt-tuner .ic { margin-right: 0; }
   .lt-store .ic { margin-right: 0; }
   .lt-detail { flex: 0 1 auto; overflow: auto; min-height: 0; }
   .detail { flex: 0 1 auto; overflow: auto; }

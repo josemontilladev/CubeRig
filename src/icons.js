@@ -34,6 +34,7 @@ const P = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   star: '<path d="m12 3.8 2.5 5.1 5.6.8-4.05 3.95.95 5.6L12 16.6l-5 2.65.95-5.6L3.9 9.7l5.6-.8Z"/>',
+  tuner: '<path d="M3.5 16.5a8.5 8.5 0 0 1 17 0"/><path d="M12 16.5 15.6 10"/><circle cx="12" cy="16.5" r="1.3" fill="currentColor" stroke="none"/><path d="M12 8v1.6M6 10.5l1.1 1.1M18 10.5l-1.1 1.1" opacity=".55"/><path d="M4 20h16" opacity=".4"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   signal: '<path d="M3 12h3.5l2.5-6 4 12 2.5-6H21"/>',
   alert: '<path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',

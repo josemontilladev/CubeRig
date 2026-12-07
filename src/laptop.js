@@ -212,8 +212,9 @@ function copyScene(from, to) {
 E?.on((ev) => {
   if (ev.ev === 'ready') { send({ cmd: 'devices' }); pushAll(); }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
-  else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; paintTop(); paintChain(); toast('Audio en marcha · ' + latencyText()); }
-  else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); }
+  else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
+  else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); paintTunerValue(); }
+  else if (ev.ev === 'tuner') onTuner(ev);
   else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); }
   else if (ev.ev === 'nam' || ev.ev === 'ir') {
     if (ev.ev === 'nam' && !ev.ok) toast('No se pudo cargar el modelo: ' + (ev.message || ''), true);
@@ -408,6 +409,7 @@ function paintTop() {
     <div class="lt-field"><span>Salida</span><select data-cfg="out">${opt(S.devices.playback, S.cfg.out)}</select></div>
     <div class="lt-field"><span>Latencia</span><select data-cfg="profile" title="${esc(pr.note)}">${PROFILES.map((p) => `<option value="${p.id}"${p.id === pr.id ? ' selected' : ''}>${p.name}</option>`).join('')}</select></div>
     <button type="button" class="btn ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''}>${icon('power')}${S.starting ? 'Arrancando…' : live ? 'Parar' : 'Encender'}</button>
+    <button type="button" class="btn btn-ghost lt-tuner${TUN.on ? ' on' : ''}${live ? ' live' : ''}" data-act="tuner"${E ? '' : ' disabled'} aria-pressed="${TUN.on}" title="Afinador · en la pedalera: pisa A tres veces seguidas">${icon('tuner')}<span class="lbl">Afinador</span></button>
     <div class="lt-stats">
       <span class="lt-stat"><i class="dot${live ? ' on' : ''}"></i>${live ? esc(latencyText()) : E ? 'Audio parado' : 'Motor no disponible'}</span>
       ${live ? `<button type="button" class="linkbtn" data-act="measure"${S.busy ? ' disabled' : ''} title="Usa el loopback de la pedalera para cronometrar un clic">${S.busy === 'measure' ? 'Midiendo…' : 'Medir latencia'}</button>` : ''}
@@ -417,6 +419,7 @@ function paintTop() {
   t.querySelectorAll('[data-cfg]').forEach((s) => s.addEventListener('change', () => { S.cfg[s.dataset.cfg] = s.value; sv('cuberig.lt.cfg', S.cfg); if (S.running) startAudio(); else paintTop(); }));
   t.querySelector('[data-act="power"]')?.addEventListener('click', () => (S.running ? stopAudio() : startAudio()));
   t.querySelector('[data-act="measure"]')?.addEventListener('click', measure);
+  t.querySelector('[data-act="tuner"]')?.addEventListener('click', () => toggleTuner());
   t.querySelector('[data-act="store"]')?.addEventListener('click', () => openStore('pedal'));
   paintMeters();
 }
@@ -1022,17 +1025,19 @@ const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'lap
 // escena o de banco: al llegar la tercera se vuelve a la escena de antes.
 // (Mantener B pisado no sirve: la pedalera no deja rastro de una pisada larga. A+B y A+C le cargan presets.)
 const TAP_GAP_MS = 700;   // con el pie, dos pisadas «seguidas» tardan entre 0,3 y 0,7 s
-const dbl = { at: 0, n: 0, before: null };
+// Lo mismo con A en modo portátil: tres pisadas seguidas abren o cierran el afinador.
+const dbl = { at: 0, n: 0, key: '', before: null };
 let fsPrev = null;   // escena antes de la última pisada (por si hay que deshacerla)
 function onFootswitch(e) {
   const now = performance.now();
-  if (e.fs === 'B') {
-    if (now - dbl.at < TAP_GAP_MS) dbl.n++;
-    else { dbl.n = 1; dbl.before = S.mode === 'laptop' ? S.sc.active : null; }
+  if (e.fs === 'B' || (e.fs === 'A' && S.mode === 'laptop')) {
+    if (dbl.key === e.fs && now - dbl.at < TAP_GAP_MS) dbl.n++;
+    else { dbl.n = 1; dbl.key = e.fs; dbl.before = S.mode === 'laptop' ? S.sc.active : null; }
     dbl.at = now;
     if (dbl.n >= 3) {
       dbl.at = 0; dbl.n = 0;
       if (S.mode === 'laptop' && dbl.before != null) setScene(dbl.before, 'footswitch');
+      if (e.fs === 'A') { toggleTuner(); return; }
       const next = S.mode === 'laptop' ? 'pedal' : 'laptop';
       setMode(next); e.combo = next;
       toast(next === 'laptop' ? 'Triple B: modo portátil (NAM)' : 'Triple B: modo pedalera (la sección B de la pedalera quedó cambiada: písala una vez para devolverla)');
@@ -1042,7 +1047,65 @@ function onFootswitch(e) {
   if (S.mode === 'laptop') { fsPrev = S.sc.active; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
 }
 
+// ── Afinador (modo portátil) ─────────────────────────────────────────────
+// Lo calcula el motor con la entrada de la guitarra y silencia la salida mientras está abierto.
+const TUN = { on: false, hz: 0, last: 0, hist: [] };
+const NOTE_EN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const NOTE_ES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+export function toggleTuner(v = !TUN.on) {
+  if (v && !E) { toast('El afinador necesita el motor de audio, que no está disponible', true); return; }
+  if (v && S.mode !== 'laptop') return;
+  TUN.on = v; TUN.hz = 0; TUN.hist = [];
+  if (v) { if (S.running) send({ cmd: 'tuner', on: true }); else if (!S.starting) startAudio(); }
+  else if (S.running) send({ cmd: 'tuner', on: false });
+  paintTuner(); paintTop();
+}
+function onTuner(ev) {
+  if (!TUN.on || 'on' in ev) return;
+  const now = performance.now();
+  if (ev.hz > 0 && ev.clarity > 0.85 && ev.db > -58) {
+    TUN.hist.push(ev.hz); if (TUN.hist.length > 5) TUN.hist.shift();
+    TUN.hz = [...TUN.hist].sort((a, b) => a - b)[TUN.hist.length >> 1]; TUN.last = now;
+  } else if (now - TUN.last > 700) { TUN.hz = 0; TUN.hist = []; }
+  paintTunerValue();
+}
+function paintTuner() {
+  let el = $('#tuner');
+  if (!TUN.on) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'tuner'; el.className = 'tuner'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Afinador');
+    const ticks = Array.from({ length: 11 }, (_, k) => `<i class="tn-tick${k === 5 ? ' mid' : ''}" style="left:${k * 10}%"></i>`).join('');
+    el.innerHTML = `<div class="tn-box">
+      <div class="tn-head">${icon('tuner')}<b>Afinador</b><small>La salida queda en silencio mientras afinas</small><button type="button" class="rp-x" data-tn-close aria-label="Cerrar el afinador">${icon('close')}</button></div>
+      <div class="tn-note"><b data-tn-note>–</b><small data-tn-sol></small></div>
+      <div class="tn-scale">${ticks}<span class="tn-lbl l">−50</span><span class="tn-lbl r">+50</span><i class="tn-needle"></i></div>
+      <div class="tn-read"><span data-tn-cents></span><span data-tn-hz></span></div>
+      <p class="tn-hint">Toca una cuerda al aire. En la pedalera: pisa A tres veces seguidas para cerrarlo.</p>
+    </div>`;
+    el.addEventListener('click', (e) => { if (e.target.closest('[data-tn-close]') || e.target === el) toggleTuner(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && TUN.on) toggleTuner(false); });
+    document.body.append(el);
+  }
+  el.hidden = false;
+  paintTunerValue();
+}
+function paintTunerValue() {
+  const el = $('#tuner'); if (!el || el.hidden) return;
+  const box = el.querySelector('.tn-box'), q = (s) => el.querySelector(s);
+  if (!S.running) { box.className = 'tn-box wait'; q('[data-tn-note]').textContent = '–'; q('[data-tn-sol]').textContent = S.starting ? 'Encendiendo el audio…' : 'Enciende el audio'; q('[data-tn-cents]').textContent = ''; q('[data-tn-hz]').textContent = ''; return; }
+  if (!TUN.hz) { box.className = 'tn-box idle'; q('[data-tn-note]').textContent = '–'; q('[data-tn-sol]').textContent = 'Esperando una nota'; q('[data-tn-cents]').textContent = ''; q('[data-tn-hz]').textContent = ''; return; }
+  const m = 12 * Math.log2(TUN.hz / 440) + 69, n = Math.round(m), c = Math.round((m - n) * 100);
+  const k = ((n % 12) + 12) % 12, ok = Math.abs(c) <= 3;
+  box.className = 'tn-box ' + (ok ? 'ok' : Math.abs(c) <= 15 ? 'near' : 'far');
+  q('[data-tn-note]').innerHTML = `${NOTE_EN[k]}<sub>${Math.floor(n / 12) - 1}</sub>`;
+  q('[data-tn-sol]').textContent = NOTE_ES[k];
+  q('.tn-needle').style.left = `${50 + Math.max(-50, Math.min(50, c))}%`;
+  q('[data-tn-cents]').textContent = ok ? 'Afinada' : c < 0 ? `${-c} cents bajo · sube` : `${c} cents alto · baja`;
+  q('[data-tn-hz]').textContent = `${TUN.hz.toFixed(1)} Hz`;
+}
+
 export function setMode(mode) {
+  if (mode !== 'laptop' && TUN.on) toggleTuner(false);
   S.mode = mode; sv('cuberig.mode', mode);
   document.body.classList.toggle('mode-laptop', mode === 'laptop');
   document.querySelectorAll('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-selected', b.dataset.mode === mode); });

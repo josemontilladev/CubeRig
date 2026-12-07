@@ -391,13 +391,13 @@ function paintTop() {
     <div class="lt-field"><span>Entrada</span><select data-cfg="in">${opt(S.devices.capture, S.cfg.in)}</select></div>
     <div class="lt-field"><span>Salida</span><select data-cfg="out">${opt(S.devices.playback, S.cfg.out)}</select></div>
     <div class="lt-field"><span>Latencia</span><select data-cfg="profile" title="${esc(pr.note)}">${PROFILES.map((p) => `<option value="${p.id}"${p.id === pr.id ? ' selected' : ''}>${p.name}</option>`).join('')}</select></div>
-    <button type="button" class="btn ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''}>${S.starting ? 'Arrancando…' : live ? 'Parar audio' : 'Encender audio'}</button>
+    <button type="button" class="btn ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''}>${icon('power')}${S.starting ? 'Arrancando…' : live ? 'Parar' : 'Encender'}</button>
     <div class="lt-stats">
       <span class="lt-stat"><i class="dot${live ? ' on' : ''}"></i>${live ? esc(latencyText()) : E ? 'Audio parado' : 'Motor no disponible'}</span>
       ${live ? `<button type="button" class="linkbtn" data-act="measure"${S.busy ? ' disabled' : ''} title="Usa el loopback de la pedalera para cronometrar un clic">${S.busy === 'measure' ? 'Midiendo…' : 'Medir latencia'}</button>` : ''}
       <span class="lt-stat" data-ref="cpu"></span>
     </div>
-    <button type="button" class="btn btn-ghost lt-store" data-act="store" title="Buscar y descargar modelos NAM e IR sin salir de CubeRig">${icon('download')}<span class="lbl">Descargar sonidos</span></button>`;
+    <button type="button" class="btn btn-ghost btn-t3k lt-store" data-act="store" title="Buscar y descargar modelos NAM e IR en TONE3000 sin salir de CubeRig"><img class="t3k" src="t3k.svg" alt="TONE3000"><span class="lbl">Sonidos</span></button>`;
   t.querySelectorAll('[data-cfg]').forEach((s) => s.addEventListener('change', () => { S.cfg[s.dataset.cfg] = s.value; sv('cuberig.lt.cfg', S.cfg); if (S.running) startAudio(); else paintTop(); }));
   t.querySelector('[data-act="power"]')?.addEventListener('click', () => (S.running ? stopAudio() : startAudio()));
   t.querySelector('[data-act="measure"]')?.addEventListener('click', measure);
@@ -533,7 +533,7 @@ function namPanel(slot) {
   const what = slot === 'amp' ? 'amplificador' : 'pedal';
   if (!m) {
     return `<div class="lt-drop" data-drop="${slot}"><b>Arrastra aquí un modelo .nam</b><span>o</span><button type="button" class="btn btn-primary" data-load="${slot}">Elegir archivo…</button>
-      ${libButton(slot)}<button type="button" class="btn btn-text" data-store="${slot}">${icon('download')}Buscar ${what}es en TONE3000</button></div>`;
+      ${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   }
   const mt = m.meta || {};
   // Lo justo y en voz baja: qué es, cómo suena y cuánto pesa. El resto, en el título al pasar el ratón.
@@ -548,7 +548,7 @@ function namPanel(slot) {
       ${facts.length ? `<p class="lt-facts">${esc(facts.join(' · '))}</p>` : ''}
       ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
       ${lookChooser(slot, m)}
-      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text" data-store="${slot}">${icon('download')}TONE3000</button><button type="button" class="btn btn-text" data-clear="${slot}">Quitar</button></div>
+      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="${slot}">Quitar</button></div>
     </div>
     <div class="lt-model-side"><button type="button" class="onoff${isOn({ id: slot }) ? ' on' : ''}" data-onoff="${slot}">${isOn({ id: slot }) ? 'Encendido' : 'Apagado'}</button><div class="knobs" data-ref="knobs"></div></div>
   </div>`;
@@ -572,10 +572,10 @@ function renderDetail() {
   else if (b.id === 'cab') {
     ctl = S.cab
       ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabGraph()}</div>
-         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text" data-store="ir">${icon('download')}TONE3000</button><button type="button" class="btn btn-text" data-clear="cab">Quitar</button>
+         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">Quitar</button>
          <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
-         ${libButton('cab')}<button type="button" class="btn btn-text" data-store="ir">${icon('download')}Buscar IR en TONE3000</button></div>`;
+         ${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(CAT[b.id]?.icon || 'gate')}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
       ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}</div>
@@ -631,7 +631,7 @@ function paintScenes() {
   const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Doble pisada en B: modo pedalera.` : '';
   a.innerHTML = `<span class="lt-fs-state" title="${fsTip}">${fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
     <div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
-    <div class="menu-wrap"><button type="button" class="btn btn-ghost" data-act="copy" aria-haspopup="true">Bancos y copias…</button>
+    <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
     <div class="menu" hidden><button type="button" data-bankop="add">Añadir banco</button>${nb > 1 ? `<button type="button" data-bankop="del">Quitar el banco ${b + 1}</button>` : ''}<hr>${others}</div></div>`;
 }
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).

@@ -27,7 +27,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .empty { margin: 40px 0; text-align: center; color: var(--dim); }
 .notice { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(240, 178, 74, .1); border: 1px solid rgba(240, 178, 74, .3); color: #f6cf8d; font-size: 13px; }
-.hint { margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.hint { margin: 16px 2px 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; }
 .hint b { font: 600 16px var(--display); }
 .hint span { color: var(--dim2); font-size: 12px; text-align: right; }
 
@@ -102,7 +102,8 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 .foot { margin: 22px 0 0; text-align: center; color: var(--dim2); font-size: 12px; }
 
 /* Banco de escenas */
-.bank { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; }
-.bank button { width: 52px; height: 42px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .05); color: var(--text); font: 600 22px/1 var(--display); }
-.bank span { color: var(--dim); font-weight: 600; }
-.bank b { color: var(--teal); font: 600 18px var(--display); }
+.bank { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; }
+.bank button { width: 36px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--dim); font: 500 20px/1 var(--body); }
+.bank button:active { background: rgba(255, 255, 255, .08); }
+.bank span { padding: 0 4px; color: var(--dim); font-size: 13.5px; white-space: nowrap; }
+.bank b { color: var(--text); font: 600 13.5px var(--body); }

@@ -204,10 +204,10 @@ function irPanelHtml() {
       : `<div class="irph">${S.cabLoading != null ? 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %' : dev.state.connected ? 'Este gabinete está vacío' : 'Conecta la pedalera para ver su IR'}</div>`;
     return `<div class="irpanel">
       <div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(CABS[n])}</b><span>${n === 0 ? 'Gabinete apagado' : rec && !rec.empty ? `Guardada en la pedalera · ${irNames()[n] ? esc(shortName(irNames()[n])) : rec.flag === 1 ? 'de fábrica' : 'tuya'} · distancia ${Math.round(rec.distance * 100)} %` : 'Guardada en la pedalera'}</span></div></div>${graph}</div>
-      <div class="irpanel-side"><b class="irside-t">Usa tu propia IR</b><span class="note">Un WAV de gabinete (TONE3000, Celestion, OwnHammer…). CubeRig lo pasa a 48 kHz y lo ajusta a las 512 muestras de la pedalera. También puedes arrastrarlo a la ventana.</span>
+      <div class="irpanel-side"><b class="irside-t">Usa tu propia IR</b><span class="note">Un WAV de gabinete. CubeRig lo ajusta a la pedalera; también puedes arrastrarlo aquí.</span>
         <button type="button" class="btn btn-primary" data-ir="pick">Importar WAV…</button>
         ${libSelect()}
-        <button type="button" class="btn btn-ghost" data-ir="store">${icon('download')}Descargar IR (TONE3000)</button>
+        <button type="button" class="btn btn-ghost btn-t3k" data-ir="store" title="Buscar y descargar IR en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000">Descargar IR</button>
         ${rec && !rec.empty ? '<button type="button" class="btn btn-ghost" data-ir="export">Exportar esta IR (WAV)</button>' : ''}
         ${n > 0 && slotChanged(n) ? `<button type="button" class="btn btn-ghost" data-ir="restore" data-n="${n}"${dev.state.connected && !S.irSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Volver a la IR original'}</button>` : ''}</div></div>`;
   }
@@ -324,7 +324,12 @@ function paintStatus() {
   $('#status-name').textContent = c ? 'Cube Baby' : 'Sin pedal';
   $('#status-sub').textContent = c ? `${dev.state.name} · ${dev.state.port}` : (dev.state.error || 'Modo demo');
   $('#demo-bar').hidden = c;
-  $('#btn-connect').textContent = c ? 'Volver a leer' : 'Conectar';
+  // Conectado: un icono discreto para volver a leer; sin conectar, el botón principal «Conectar».
+  const bc = $('#btn-connect');
+  bc.className = c ? 'btn btn-ghost btn-icon' : 'btn btn-primary';
+  bc.innerHTML = c ? icon('refresh') : 'Conectar';
+  bc.title = c ? 'Volver a leer los presets de la pedalera' : 'Conectar con la Cube Baby';
+  bc.setAttribute('aria-label', c ? 'Volver a leer la pedalera' : 'Conectar');
   paintDirty();
 }
 let toastT = 0;
@@ -397,6 +402,7 @@ $('#btn-factory').addEventListener('click', () => {
   renderAll(); toast('Presets de fábrica cargados (pulsa «Guardar en la pedalera» para dejarlos)');
 });
 $('#btn-ir').addEventListener('click', () => $('#ir-file').click());
+$('#btn-library').innerHTML = icon('folder');
 $('#btn-library').addEventListener('click', () => toast('Mis presets: llega en el siguiente paso'));
 
 dev.onDevice((e) => {

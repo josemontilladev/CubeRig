@@ -37,7 +37,7 @@ function apply(c) {
 function paintButton() {
   const b = $('#btn-remote'); if (!b) return;
   b.classList.toggle('live', info.on);
-  b.innerHTML = `${PHONE}<span>Móvil</span>${info.on && info.clients ? `<i class="count">${info.clients}</i>` : ''}`;
+  b.innerHTML = `${PHONE}${info.on && info.clients ? `<i class="count">${info.clients}</i>` : ''}`;
   b.title = info.on ? (info.clients ? `${info.clients} móvil(es) conectado(s)` : 'Control desde el móvil: encendido, esperando al móvil') : 'Controlar CubeRig desde el móvil';
 }
 function paintPanel() {
@@ -73,7 +73,7 @@ export async function initRemote({ pedalAdapter, toast: t }) {
   const actions = $('.top-actions');
   if (!R || !actions) return;
   const b = document.createElement('button');
-  b.type = 'button'; b.id = 'btn-remote'; b.className = 'btn btn-ghost btn-remote';
+  b.type = 'button'; b.id = 'btn-remote'; b.className = 'btn btn-ghost btn-icon btn-remote'; b.setAttribute('aria-label', 'Control desde el móvil');
   actions.prepend(b);
   const panel = document.createElement('div');
   panel.id = 'remote-panel'; panel.className = 'remote-panel'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Control desde el móvil');

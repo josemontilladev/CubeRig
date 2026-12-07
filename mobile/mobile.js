@@ -90,12 +90,14 @@
     };
     const power = !L.engine ? '<p class="notice">El motor de audio no está disponible en el PC.</p>'
       : `<div class="power"><button type="button" class="btn ${L.running ? 'btn-stop' : 'btn-primary'}" data-power${L.starting ? ' disabled' : ''}>${L.starting ? 'Arrancando…' : L.running ? 'Parar audio' : 'Encender audio'}</button>
-        <div class="meters"><div class="meter">IN<div><i data-meter="in"></i></div></div><div class="meter">Out<div><i data-meter="out"></i></div></div></div>
+        <div class="meters"><div class="meter">In<div><i data-meter="in"></i></div></div><div class="meter">Out<div><i data-meter="out"></i></div></div></div>
         <div class="lat" data-lat>${esc(L.latency || (L.running ? '' : 'Audio parado'))}</div></div>`;
     const SC = L.scenes;
-    const scenes = SC ? `<div class="hint"><b>Escena</b><span>${SC.footswitches ? 'También con los footswitches A · B · C' : 'Pisa A, B o C con la pedalera conectada'} ${SC.names.length > 3 ? '· repisa = banco siguiente' : ''}</span></div>
-      ${SC.names.length > 3 ? `<div class="bank"><button type="button" data-bank="-1" aria-label="Banco anterior">‹</button><span>Banco <b>${Math.floor(SC.active / 3) + 1}</b> de ${SC.names.length / 3}</span><button type="button" data-bank="1" aria-label="Banco siguiente">›</button></div>` : ''}
-      <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${j + 1}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
+    // Igual que en el escritorio: pestañas A · B · C (el footswitch que las elige) y el banco, compacto, a la derecha.
+    const scenes = SC ? `<div class="hint"><b>Escena</b>${SC.names.length > 3
+        ? `<div class="bank"><button type="button" data-bank="-1" aria-label="Banco anterior">‹</button><span>Banco <b>${Math.floor(SC.active / 3) + 1}</b> de ${SC.names.length / 3}</span><button type="button" data-bank="1" aria-label="Banco siguiente">›</button></div>`
+        : `<span>${SC.footswitches ? 'Footswitches A · B · C' : 'Pisa A, B o C en la pedalera'}</span>`}</div>
+      <div class="presets">${SC.names.slice(Math.floor(SC.active / 3) * 3, Math.floor(SC.active / 3) * 3 + 3).map((n, j) => { const i = Math.floor(SC.active / 3) * 3 + j; return `<button type="button" data-scene="${i}" class="${i === SC.active ? 'on' : ''}"><b>${'ABC'[j]}</b><span>${esc(n)}</span></button>`; }).join('')}</div>` : '';
     return `${power}${scenes}
       <div class="hint"><b>Cadena</b><span>Arrastra ⠿ para cambiar el orden</span></div>
       <div class="chain" data-chain="laptop"><div class="end">Guitarra</div>${one('input', false)}${L.order.map((id) => one(id, true)).join('')}<div class="end">Salida</div></div>`;

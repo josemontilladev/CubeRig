@@ -64,25 +64,46 @@ const libFile = (kind, key) => (/^[a-f0-9]{16,64}$/.test(key) ? path.join(libDir
 const libIndexFile = () => path.join(libDir(), 'index.json');
 const libIndex = () => { try { return JSON.parse(fs.readFileSync(libIndexFile(), 'utf8')); } catch (_) { return []; } };
 function libAdd(entry) {
-  const list = libIndex().filter((x) => !(x.key === entry.key && x.kind === entry.kind));
-  list.unshift({ ...entry, date: Date.now() });
+  const all = libIndex(), old = all.find((x) => x.key === entry.key && x.kind === entry.kind);
+  const list = all.filter((x) => x !== old);
+  list.unshift({ ...entry, ...(old?.star ? { star: true } : {}), date: Date.now() });
   fs.writeFileSync(libIndexFile(), JSON.stringify(list.slice(0, 2000)));
+}
+// Datos del modelo para la biblioteca: tipo de equipo, tipo de sonido, equipo capturado y autor.
+function namInfo(j) {
+  const m = j.metadata || j.config?.submodels?.[0]?.model?.metadata || {};
+  return { gearType: m.gear_type || '', tone: m.tone_type || '', gear: [m.gear_make, m.gear_model].filter(Boolean).join(' ').slice(0, 80), author: String(m.modeled_by || '').slice(0, 60) };
 }
 function libPutData(kind, data, name) {
   if (!['nam', 'ir'].includes(kind) || typeof data !== 'string' || !data.length || data.length > 40e6) return null;
-  let gearType = '';
+  let info = { gearType: '' };
   if (kind === 'nam') {
     const t = data.trim(); if (!t.startsWith('{') || !t.endsWith('}')) return null;
-    try { const j = JSON.parse(t); const m = j.metadata || j.config?.submodels?.[0]?.model?.metadata || {}; gearType = m.gear_type || ''; } catch (_) { return null; }
+    try { info = namInfo(JSON.parse(t)); } catch (_) { return null; }
   }
   const key = crypto.createHash('sha1').update(data).digest('hex').slice(0, 24);
   const f = libFile(kind, key);
   if (!fs.existsSync(f)) fs.writeFileSync(f, data);
-  if (name) libAdd({ key, kind, name: String(name).slice(0, 160), gearType });
+  if (name) libAdd({ key, kind, name: String(name).slice(0, 160), ...info });
   return key;
 }
 ipcMain.handle('lib:put', (_e, { kind, data, name }) => libPutData(kind, data, name));
-ipcMain.handle('lib:list', () => libIndex());
+// Las entradas viejas no traían tipo de sonido ni autor: se completan una vez leyendo el modelo.
+ipcMain.handle('lib:list', () => {
+  const list = libIndex(); let changed = false;
+  for (const x of list) {
+    if (x.kind !== 'nam' || x.tone !== undefined) continue;
+    try { Object.assign(x, namInfo(JSON.parse(fs.readFileSync(libFile('nam', x.key), 'utf8')))); } catch (_) { x.tone = ''; }
+    changed = true;
+  }
+  if (changed) try { fs.writeFileSync(libIndexFile(), JSON.stringify(list)); } catch (_) {}
+  return list;
+});
+// Favoritos de la biblioteca (estrella).
+ipcMain.handle('lib:star', (_e, { kind, key, on }) => {
+  const list = libIndex(); const x = list.find((y) => y.key === key && y.kind === kind); if (!x) return false;
+  x.star = !!on; fs.writeFileSync(libIndexFile(), JSON.stringify(list)); return true;
+});
 // Apunta en el índice lo que ya estaba en la biblioteca (modelos usados antes de existir el índice).
 ipcMain.handle('lib:note', (_e, items) => {
   if (!Array.isArray(items)) return false;

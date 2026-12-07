@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('cuberigEngine', {
   libList: () => ipcRenderer.invoke('lib:list'),
   libNote: (items) => ipcRenderer.invoke('lib:note', items),
   libRemove: (kind, key) => ipcRenderer.invoke('lib:remove', { kind, key }),
+  libStar: (kind, key, on) => ipcRenderer.invoke('lib:star', { kind, key, on }),
   // Tienda integrada (TONE3000): abrirla y recibir los .wav descargados para prepararlos como IR.
   openStore: (url) => ipcRenderer.send('store:open', url),
   readWav: (file) => ipcRenderer.invoke('store:readWav', file),

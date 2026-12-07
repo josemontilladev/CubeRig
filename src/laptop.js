@@ -932,10 +932,8 @@ function paintScenes() {
   }
   const a = $('#lt-scene-actions');
   const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">${icon('copy')}<span>${sceneLabel(i)}</span>${isDefaultName(x.name) ? '' : `<small>${esc(x.name)}</small>`}</button>`)).join('');
-  const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Tres pisadas seguidas en B: modo pedalera.` : '';
-  const pm = fs && dev.fsWatch.presetMode;
-  a.innerHTML = `<span class="lt-fs-state${pm ? ' warn' : ''}" title="${pm ? 'La pedalera está en modo PRESET: cada pisada carga uno de sus presets y CubeRig no puede saber qué footswitch pisaste. Pisa B y C a la vez para pasar a LIVE.' : fsTip}">${pm ? '<i class="dot warn"></i>Modo PRESET: pisa B+C' : fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
-    <div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
+  // Qué hacen los pies ahora: lo dice el indicador de arriba (paintFsMode), en los dos modos.
+  a.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
     <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
 }
@@ -988,11 +986,13 @@ function initScenes() {
     if (e.type === 'footswitch') onFootswitch(e);
     // Aquello no era una pisada sino un preset de la pedalera cargándose: se vuelve a la escena de antes.
     if (e.type === 'footswitch-revert') { dbl.at = 0; if (S.mode === 'laptop' && fsPrev != null && fsPrev !== S.sc.active) setScene(fsPrev, 'click'); fsPrev = null; }
-    if (e.type === 'state') { watchFs(); if (S.mode === 'laptop') paintScenes(); }
+    if (e.type === 'state') { watchFs(); paintFsMode(); if (S.mode === 'laptop') paintScenes(); }
     if (e.type === 'presetmode') {
+      paintFsMode();
       if (S.mode === 'laptop') paintScenes();
       if (e.on && S.mode === 'laptop') toast('La pedalera está en modo PRESET: así no se sabe qué footswitch pisas. Pisa B y C a la vez para pasar a LIVE.', true);
       else if (!e.on && S.mode === 'laptop') toast('Pedalera en modo LIVE: los footswitches ya eligen escena');
+      else if (S.mode !== 'laptop') toast(e.on ? 'Pedalera en modo PRESET: A, B y C cargan tus presets' : 'Pedalera en modo LIVE: A, B y C encienden y apagan efectos');
     }
   });
 }
@@ -1045,6 +1045,47 @@ function onFootswitch(e) {
     }
   } else dbl.at = 0;
   if (S.mode === 'laptop') { fsPrev = S.sc.active; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
+}
+
+// ── Qué hacen los pies ahora (indicador de arriba, en los dos modos) ─────
+// La pedalera tiene su propio modo: LIVE (cada footswitch enciende y apaga una sección) o PRESET
+// (cada footswitch carga un preset). Se cambia con B+C. Combinado con el modo de CubeRig da 4 casos.
+function fsModeInfo() {
+  const known = dev.fsWatch.modeKnown, pm = dev.fsWatch.presetMode, laptop = S.mode === 'laptop';
+  if (!known) return { cls: 'unknown', tag: 'LIVE o PRESET', txt: 'Pisa un footswitch para ver el modo de la pedalera' };
+  if (laptop) return pm ? { cls: 'preset warn', tag: 'PRESET', txt: 'Los pies no cambian de escena: pisa B+C para pasar a LIVE' } : { cls: 'live', tag: 'LIVE', txt: 'Pies: escenas y bancos' };
+  return pm ? { cls: 'preset', tag: 'PRESET', txt: 'Pies: cambian de preset (A, B, C)' } : { cls: 'live', tag: 'LIVE', txt: 'Pies: encienden y apagan efectos' };
+}
+export function paintFsMode() {
+  const b = $('#fs-mode'), h = $('#fs-help'); if (!b) return;
+  b.hidden = !dev.state.connected;
+  if (b.hidden) { if (h) h.hidden = true; return; }
+  const m = fsModeInfo();
+  b.className = 'fs-mode ' + m.cls;
+  b.title = 'Qué hacen los footswitches ahora · pulsa para ver todos los comandos';
+  b.innerHTML = `<span class="fs-tag">${m.tag}</span><span class="fs-txt">${m.txt}</span>${icon('chevD')}`;
+  if (h && !h.hidden) paintFsHelp();
+}
+function paintFsHelp() {
+  const h = $('#fs-help'); if (!h) return;
+  const known = dev.fsWatch.modeKnown, pm = dev.fsWatch.presetMode, laptop = S.mode === 'laptop';
+  const here = (l, p) => (known && laptop === l && pm === p ? ' here' : '');
+  const row = (k, t) => `<li><kbd>${k}</kbd><span>${t}</span></li>`;
+  h.innerHTML = `<p class="fh-intro">La pedalera tiene dos modos propios: <b>LIVE</b> y <b>PRESET</b>. Se cambia entre ellos pisando <kbd>B</kbd>+<kbd>C</kbd> a la vez. Lo que hacen los pies depende de ese modo y del modo de CubeRig (arriba a la izquierda).</p>
+    <div class="fh-grid">
+      <section class="fh-card${here(true, false)}"><h4>Portátil · pedalera en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Elige la escena del banco')}${row('2× igual', 'Pasa al banco siguiente')}${row('3× A', 'Abre o cierra el afinador')}${row('3× B', 'Pasa a modo Pedalera')}</ul></section>
+      <section class="fh-card${here(true, true)}"><h4>Portátil · pedalera en <b class="t-preset">PRESET</b></h4><ul>${row('B+C', 'Pasa la pedalera a LIVE (hace falta para las escenas)')}</ul><p class="fh-note">En PRESET CubeRig no sabe qué footswitch pisas.</p></section>
+      <section class="fh-card${here(false, false)}"><h4>Pedalera · en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Encienden y apagan los efectos de la cadena')}${row('3× B', 'Pasa a modo Portátil')}${row('B+C', 'Pasa a PRESET para cambiar de preset')}</ul></section>
+      <section class="fh-card${here(false, true)}"><h4>Pedalera · en <b class="t-preset">PRESET</b></h4><ul>${row('A B C', 'Cargan tus presets A, B y C')}${row('B+C', 'Vuelve a LIVE (para efectos o modo Portátil)')}</ul></section>
+    </div>`;
+}
+function initFsMode() {
+  const b = $('#fs-mode'), h = $('#fs-help'); if (!b || !h) return;
+  const show = (v) => { h.hidden = !v; b.setAttribute('aria-expanded', v); if (v) paintFsHelp(); };
+  b.addEventListener('click', (e) => { e.stopPropagation(); show(h.hidden); });
+  document.addEventListener('click', (e) => { if (!h.hidden && !e.target.closest('.fs-wrap')) show(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !h.hidden) show(false); });
+  paintFsMode();
 }
 
 // ── Afinador (modo portátil) ─────────────────────────────────────────────
@@ -1104,7 +1145,6 @@ function paintTunerValue() {
   q('[data-tn-hz]').textContent = `${TUN.hz.toFixed(1)} Hz`;
 }
 
-let pedalHint = false;   // el aviso de PRESET en modo pedalera, una vez por sesión
 export function setMode(mode) {
   if (mode !== 'laptop' && TUN.on) toggleTuner(false);
   S.mode = mode; sv('cuberig.mode', mode);
@@ -1113,13 +1153,13 @@ export function setMode(mode) {
   watchFs();
   window.dispatchEvent(new CustomEvent('cuberig:mode', { detail: mode }));
   if (DL.items.length) paintDownloads();
+  paintFsMode();
   if (mode === 'laptop') { if (E) send({ cmd: 'devices' }); paintTop(); paintScenes(); paintChain(); renderDetail(); }
-  // En LIVE los footswitches solo encienden y apagan secciones: para cambiar de preset hay que pasar a PRESET.
-  else if (dev.state.connected && !dev.fsWatch.presetMode && !pedalHint) { pedalHint = true; toast('Para cambiar entre tus presets A, B y C con los pies, pon la pedalera en modo PRESET: pisa B y C a la vez (y otra vez B+C para volver a LIVE)'); }
 }
 
 export function initLaptop({ toast: t }) {
   toastFn = t;
+  initFsMode();
   $('#lt-chain').addEventListener('click', (e) => {
     const tg = e.target.closest('[data-toggle]');
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }

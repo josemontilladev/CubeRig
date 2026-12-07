@@ -83,6 +83,7 @@ export async function connect() {
       const r = await request(identify(), 0x11, 1200);
       if (r && r.cmd === 0x11) {
         state.name = String.fromCharCode(...r.payload.slice(0, 16).filter((c) => c >= 32 && c < 127)).trim() || 'Cube Baby';
+        fsWatch.modeKnown = false; fsWatch.presetMode = false;
         state.port = o.name; state.connected = true; state.demo = false; wanted = true;
         log('conectada: ' + state.name + ' por ' + o.name);
         try { await request(status(), 0x12, 800); } catch (_) {}
@@ -276,7 +277,7 @@ const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
 const FS_READS = [{ addr: 0x63c, len: 0xa5, keys: { B: 0, A: 0xa4 } }, { addr: 0x10, len: 0x20, keys: { C: 0 }, preset: { gain: 1, from: 0xc, to: 0x20 } }];
 const FS_READS_SAFE = Object.entries(FS_ADDR).map(([k, a]) => ({ addr: a, len: 1, keys: { [k]: 0 } }));
 let fsBigFails = 0;   // si la lectura doble falla varias veces seguidas, se vuelve a leer byte a byte
-export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30, cycleMs: 0, readMs: 0, presetMode: false };
+export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30, cycleMs: 0, readMs: 0, presetMode: false, modeKnown: false };
 /** pause: descanso entre vueltas (30 ms en modo portátil; más en modo pedalera, donde solo hace falta ver A+C y las secciones). */
 export function watchFootswitches(on, pause = FS_PAUSE) {
   fsWatch.pause = pause;
@@ -290,8 +291,10 @@ export const FS_PAUSE = 20;
 let fsGen = 0;
 // Modo PRESET (B+C en la pedalera): cada pisada carga un preset y no se puede saber qué footswitch fue.
 // Esas vueltas no cambian de escena; se avisa una vez para que se pase a LIVE.
+// Hasta la primera pisada no se sabe en qué modo está (modeKnown), y al reconectar se vuelve a no saber.
 function setPresetMode(on) {
-  if (fsWatch.presetMode === on) return;
+  const was = fsWatch.modeKnown; fsWatch.modeKnown = true;
+  if (fsWatch.presetMode === on && was) return;
   fsWatch.presetMode = on; emit({ type: 'presetmode', on });
 }
 // Latencia: en modo LIVE cada pisada se avisa en cuanto se lee (sin esperar al resto de la vuelta).

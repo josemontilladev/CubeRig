@@ -929,7 +929,7 @@ function paintScenes() {
   }
   const a = $('#lt-scene-actions');
   const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">${icon('copy')}<span>${sceneLabel(i)}</span>${isDefaultName(x.name) ? '' : `<small>${esc(x.name)}</small>`}</button>`)).join('');
-  const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Doble pisada en B: modo pedalera.` : '';
+  const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Tres pisadas seguidas en B: modo pedalera.` : '';
   const pm = fs && dev.fsWatch.presetMode;
   a.innerHTML = `<span class="lt-fs-state${pm ? ' warn' : ''}" title="${pm ? 'La pedalera está en modo PRESET: cada pisada carga uno de sus presets y CubeRig no puede saber qué footswitch pisaste. Pisa B y C a la vez para pasar a LIVE.' : fsTip}">${pm ? '<i class="dot warn"></i>Modo PRESET: pisa B+C' : fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
     <div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
@@ -980,7 +980,7 @@ function initScenes() {
   const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });
   document.addEventListener('pointerdown', (e) => closeMenus(e.target.closest?.('.menu-wrap')));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
-  // Footswitches de la pedalera → escenas (modo portátil). Doble pisada en B → cambia de modo (en los dos modos).
+  // Footswitches de la pedalera → escenas (modo portátil). Tres pisadas seguidas en B → cambia de modo (en los dos modos).
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);
     // Aquello no era una pisada sino un preset de la pedalera cargándose: se vuelve a la escena de antes.
@@ -1014,27 +1014,31 @@ export function importDropped(files) {
 }
 
 // Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera algo más tranquila
-// (solo hace falta ver la doble pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
+// (solo hace falta ver la triple pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
 const FS_PAUSE_PEDAL = 30;
 const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
-// Doble pisada rápida en B (menos de 0,7 s) → cambia de modo. La primera pisada ya cambió de escena:
-// se deshace. En la pedalera, B se enciende y se apaga, así que su sección queda como estaba.
-const DOUBLE_MS = 700;   // con el pie, dos pisadas «seguidas» tardan entre 0,3 y 0,7 s
-const dbl = { at: 0, before: null };
+// Tres pisadas seguidas en B (menos de 0,7 s entre una y otra) → cambia de modo. Dos pisadas seguidas
+// en cualquier footswitch siguen siendo «pasar de banco». Las dos primeras pisadas ya cambiaron de
+// escena o de banco: al llegar la tercera se vuelve a la escena de antes.
+// (Mantener B pisado no sirve: la pedalera no deja rastro de una pisada larga. A+B y A+C le cargan presets.)
+const TAP_GAP_MS = 700;   // con el pie, dos pisadas «seguidas» tardan entre 0,3 y 0,7 s
+const dbl = { at: 0, n: 0, before: null };
 let fsPrev = null;   // escena antes de la última pisada (por si hay que deshacerla)
 function onFootswitch(e) {
   const now = performance.now();
   if (e.fs === 'B') {
-    if (now - dbl.at < DOUBLE_MS) {
-      dbl.at = 0;
+    if (now - dbl.at < TAP_GAP_MS) dbl.n++;
+    else { dbl.n = 1; dbl.before = S.mode === 'laptop' ? S.sc.active : null; }
+    dbl.at = now;
+    if (dbl.n >= 3) {
+      dbl.at = 0; dbl.n = 0;
       if (S.mode === 'laptop' && dbl.before != null) setScene(dbl.before, 'footswitch');
       const next = S.mode === 'laptop' ? 'pedal' : 'laptop';
       setMode(next); e.combo = next;
-      toast(next === 'laptop' ? 'Doble B: modo portátil (NAM)' : 'Doble B: modo pedalera');
+      toast(next === 'laptop' ? 'Triple B: modo portátil (NAM)' : 'Triple B: modo pedalera (la sección B de la pedalera quedó cambiada: písala una vez para devolverla)');
       return;
     }
-    dbl.at = now; dbl.before = S.mode === 'laptop' ? S.sc.active : null;
-  }
+  } else dbl.at = 0;
   if (S.mode === 'laptop') { fsPrev = S.sc.active; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
 }
 

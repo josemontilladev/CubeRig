@@ -5,6 +5,7 @@
 // está escuchando y si la pedalera avisa de algo.
 // ─────────────────────────────────────────────────────────────────────────
 import * as dev from './device.js';
+import { icon } from './icons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const hex = (a) => a.map((b) => b.toString(16).padStart(2, '0')).join(' ');
@@ -50,15 +51,14 @@ function paint() {
   const p = $('#pedal-mon'); if (!p || p.hidden) return;
   const on = dev.state.connected;
   const secs = M.t0 ? Math.floor((performance.now() - M.t0) / 1000) : 0;
-  const head = `<div class="rp-head"><b>Señales de la pedalera</b><button type="button" class="rp-x" data-pm="close" aria-label="Cerrar">×</button></div>`;
+  const head = `<div class="rp-head">${icon('signal')}<b>Señales de la pedalera</b>${on && M.events.length ? `<button type="button" class="rp-icon" data-pm="clear" title="Borrar la lista" aria-label="Borrar la lista">${icon('trash')}</button>` : ''}<button type="button" class="rp-x" data-pm="close" aria-label="Cerrar">${icon('close')}</button></div>`;
   if (!on) { p.innerHTML = `${head}<p class="rp-text">Conecta la Cube Baby para ver lo que manda al pisar los footswitches o girar las perillas.</p>`; return; }
   p.innerHTML = `${head}
-    <div class="pm-live"><i class="pm-pulse"></i><div><b>Escuchando · ${secs} s</b><small>${dev.fsWatch.running ? `Footswitches vigilados · ${dev.fsWatch.polls} lecturas${dev.fsWatch.fails ? ` · ${dev.fsWatch.fails} sin respuesta` : ''}` : `${M.polls} respuestas de la pedalera${M.fails ? ` · ${M.fails} sin respuesta` : ''}`}: la conexión funciona.</small></div></div>
-    <p class="rp-text">${dev.fsWatch.running ? 'Pisa A, B o C: cada pisada aparece aquí y cambia de escena (modo portátil).' : 'Los footswitches se vigilan en el modo portátil. Aquí aparece todo lo que la pedalera comunica.'}</p>
+    <p class="rp-status"><i class="dot on pulse"></i>Escuchando · ${secs} s<small>${dev.fsWatch.running ? `${dev.fsWatch.polls} lecturas${dev.fsWatch.fails ? ` · ${dev.fsWatch.fails} sin respuesta` : ''}` : `${M.polls} respuestas${M.fails ? ` · ${M.fails} sin respuesta` : ''}`}</small></p>
+    <p class="rp-text">${dev.fsWatch.running ? 'Pisa A, B o C: cada pisada aparece aquí.' : 'Aquí aparece todo lo que la pedalera comunica.'}</p>
     <div class="pm-list">${M.events.length ? M.events.map((e) => `<div class="pm-ev"><span>${e.at}</span><div><b>${e.what}</b>${e.detail ? `<code>${e.detail}</code>` : ''}</div></div>`).join('')
       : '<p class="pm-empty">Todavía no ha llegado nada.</p>'}</div>
-    <div class="rp-actions"><button type="button" class="btn btn-ghost" data-pm="clear"${M.events.length ? '' : ' disabled'}>Borrar lista</button></div>
-    <p class="rp-note">Las perillas de la pedalera todavía no se detectan. CubeRig no está afiliado a M-VAVE/Cuvave: úsalo bajo tu responsabilidad.</p>`;
+    <p class="rp-note">Las perillas aún no se detectan. CubeRig no está afiliado a M‑VAVE ni a Cuvave: úsalo bajo tu responsabilidad.</p>`;
 }
 
 function open(v) {

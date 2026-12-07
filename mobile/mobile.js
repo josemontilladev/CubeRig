@@ -9,6 +9,7 @@
 
   let st = null;                         // último estado recibido
   const ui = { open: { laptop: null, pedal: null } };
+  let saveAt = 0; const armed = () => Date.now() - saveAt < 3000;
   const hold = {};                       // ajustes que el dedo está moviendo: no se pisan con lo que llega
   let structKey = '', dragging = false;
 
@@ -122,7 +123,7 @@
       sw: { on: !!P[e.sw] }, panel: () => `${panels[e.id]()}<p>${shared(e) ? `Interruptor ${SW_NAME[e.sw]}: se enciende y apaga junto con ${esc(shared(e))}.` : `Interruptor ${SW_NAME[e.sw]} de la pedalera.`}</p>` })).join('');
     return `${D.connected ? '' : '<p class="notice">La pedalera no está conectada al PC: los cambios se ven, pero no suenan.</p>'}
       <div class="presets">${D.names.map((n, i) => `<button type="button" data-preset="${i}" class="${i === D.cur ? 'on' : ''}"><b>${'ABC'[i]}</b><span>${esc(n)}</span></button>`).join('')}</div>
-      ${D.dirty ? `<div class="savebar"><span>Cambios sin guardar</span><button type="button" class="btn btn-save" data-save${D.connected ? '' : ' disabled'}>Guardar en la pedalera</button></div>` : ''}
+      ${D.dirty ? `<div class="savebar"><span>Cambios sin guardar</span><button type="button" class="btn btn-save${armed() ? ' armed' : ''}" data-save${D.connected ? '' : ' disabled'}>${armed() ? 'Toca otra vez para confirmar' : 'Guardar en la pedalera'}</button></div>` : ''}
       <div class="hint"><b>Efectos</b><span>En la pedalera el orden es fijo</span></div>
       <div class="chain">${list}</div>`;
   }
@@ -187,7 +188,8 @@
     if (t.dataset.bank) { send({ t: 'lt.bank', d: +t.dataset.bank }); return; }
     if (t.dataset.scene) { st.laptop.scenes.active = +t.dataset.scene; send({ t: 'lt.scene', i: +t.dataset.scene }); paint(); return; }
     if (t.dataset.preset) { st.pedal.cur = +t.dataset.preset; send({ t: 'pd.preset', i: +t.dataset.preset }); paint(); return; }
-    if (t.hasAttribute('data-save')) { if (confirm('¿Guardar los 3 presets en la pedalera?')) send({ t: 'pd.save' }); return; }
+    // Guardar pide una segunda pulsación (en 3 s) en vez de una ventana del sistema.
+    if (t.hasAttribute('data-save')) { if (armed()) { saveAt = 0; send({ t: 'pd.save' }); } else { saveAt = Date.now(); setTimeout(paint, 3100); } paint(); return; }
     if (t.hasAttribute('data-power')) { st.laptop.starting = !st.laptop.running; send({ t: 'lt.power' }); paint(); return; }
     if (t.dataset.move) {
       const o = [...st.laptop.order], i = o.indexOf(t.dataset.of), j = i + +t.dataset.move;

@@ -10,6 +10,7 @@
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, knobAngle, CAT } from './gear.js';
 import { icon } from './icons.js';
+import { confirmDialog } from './ui.js';
 import { PEDAL_LOOKS, AMP_LOOKS, pedalLook, ampLook, autoPedalLook, autoAmpLook, shortName } from './looks.js';
 import { knob } from './knob.js';
 import { irGraph } from './irgraph.js';
@@ -175,10 +176,10 @@ function addBank() {
   setScene(n + (S.sc.active % SCENE_N), 'bank');
   toast(`Banco ${banks()} creado (copia del banco ${b + 1})`);
 }
-function removeBank() {
+async function removeBank() {
   if (banks() < 2) return;
   const b = bankOf(S.sc.active);
-  if (!confirm(`¿Quitar el banco ${b + 1} y sus 3 escenas?`)) return;
+  if (!await confirmDialog({ icon: 'trash', title: `Quitar el banco ${b + 1}`, text: 'Se borran sus 3 escenas. No se puede deshacer.', ok: 'Quitar', danger: true })) return;
   const k = S.sc.active % SCENE_N;
   S.sc.list.splice(b * SCENE_N, SCENE_N);
   S.sc.active = -1;
@@ -320,7 +321,7 @@ async function useIrKey(key, name) {
 const STORE = { pedal: 'https://www.tone3000.com/search?gear=pedal', amp: 'https://www.tone3000.com/search?gear=amp', ir: 'https://www.tone3000.com/search?gear=ir', home: 'https://www.tone3000.com/' };
 const openStore = (what) => (E?.openStore ? E.openStore(STORE[what] || STORE.home) : window.open(STORE[what] || STORE.home));
 // Menú «Biblioteca…»: lo descargado y lo cargado antes, del tipo que toca.
-function libButton(slot) { return `<div class="menu-wrap lib-wrap"><button type="button" class="btn btn-text" data-lib="${slot}">${icon('library')}Biblioteca</button><div class="menu lib-menu" hidden></div></div>`; }
+function libButton(slot) { return `<div class="menu-wrap lib-wrap"><button type="button" class="btn btn-text" data-lib="${slot}">${icon('library')}Biblioteca</button><div class="menu menu-icons lib-menu" hidden></div></div>`; }
 async function openLibMenu(btn) {
   const slot = btn.dataset.lib, m = btn.nextElementSibling;
   if (!m.hidden) { m.hidden = true; return; }
@@ -328,8 +329,9 @@ async function openLibMenu(btn) {
   const list = (await E.libList()).filter((x) => x.kind === kind);
   // Primero lo del tipo de este hueco (pedales en el pedal, amplis en el ampli).
   if (kind === 'nam') list.sort((a, b) => ((b.gearType === slot) - (a.gearType === slot)) || b.date - a.date);
-  m.innerHTML = list.length ? list.slice(0, 60).map((x) => `<button type="button" data-lib-key="${x.key}" data-lib-name="${esc(x.name)}" title="${esc(x.name)}">${esc(shortName({ name: x.name }))}${x.gearType ? `<small>${esc({ amp: 'ampli', pedal: 'pedal', amp_cab: 'ampli + gabinete', amp_pedal_cab: 'equipo completo', preamp: 'previo' }[x.gearType] || x.gearType)}</small>` : ''}</button>`).join('')
-    : `<p class="lib-empty">Aún no hay ${kind === 'ir' ? 'IR' : 'modelos'} en la biblioteca. Descárgalos desde TONE3000 o carga un archivo.</p>`;
+  const head = `<p class="menu-label">${kind === 'ir' ? 'IR de la biblioteca' : 'Modelos de la biblioteca'}${list.length ? ` · ${list.length}` : ''}</p>`;
+  m.innerHTML = head + (list.length ? list.slice(0, 60).map((x) => `<button type="button" data-lib-key="${x.key}" data-lib-name="${esc(x.name)}" title="${esc(x.name)}">${icon(kind === 'ir' ? 'cab' : x.gearType === 'pedal' ? 'stomp' : 'amp')}<span>${esc(shortName({ name: x.name }))}</span>${x.gearType ? `<small>${esc({ amp: 'ampli', pedal: 'pedal', amp_cab: 'ampli + gabinete', amp_pedal_cab: 'equipo completo', preamp: 'previo' }[x.gearType] || x.gearType)}</small>` : ''}</button>`).join('')
+    : `<p class="lib-empty">Aún no hay ${kind === 'ir' ? 'IR' : 'modelos'}. Descárgalos desde TONE3000 o carga un archivo.</p>`);
   m.hidden = false;
   m.onclick = (e) => { const b = e.target.closest('[data-lib-key]'); if (!b) return; m.hidden = true; if (slot === 'cab') useIrKey(b.dataset.libKey, b.dataset.libName); else useNamKey(slot, b.dataset.libKey, b.dataset.libName); };
 }
@@ -627,12 +629,12 @@ function paintScenes() {
   }).join('');
   t.innerHTML = tabs;
   const a = $('#lt-scene-actions');
-  const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">Copiar en ${sceneLabel(i)}${isDefaultName(x.name) ? '' : ` (${esc(x.name)})`}</button>`)).join('');
+  const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">${icon('copy')}<span>${sceneLabel(i)}</span>${isDefaultName(x.name) ? '' : `<small>${esc(x.name)}</small>`}</button>`)).join('');
   const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Doble pisada en B: modo pedalera.` : '';
   a.innerHTML = `<span class="lt-fs-state" title="${fsTip}">${fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
     <div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
-    <div class="menu" hidden><button type="button" data-bankop="add">Añadir banco</button>${nb > 1 ? `<button type="button" data-bankop="del">Quitar el banco ${b + 1}</button>` : ''}<hr>${others}</div></div>`;
+    <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
 }
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
 let sceneT = 0;
@@ -668,7 +670,10 @@ function initScenes() {
     const c = e.target.closest('[data-copy]'); if (c) { m.hidden = true; copyScene(S.sc.active, +c.dataset.copy); }
     const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else removeBank(); }
   });
-  document.addEventListener('pointerdown', (e) => { const m = $('#lt-scene-actions .menu'); if (m && !m.hidden && !e.target.closest('.menu-wrap')) m.hidden = true; });
+  // Cualquier menú abierto se cierra al tocar fuera de él o con Escape.
+  const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });
+  document.addEventListener('pointerdown', (e) => closeMenus(e.target.closest?.('.menu-wrap')));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
   // Footswitches de la pedalera → escenas (modo portátil). Doble pisada en B → cambia de modo (en los dos modos).
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);

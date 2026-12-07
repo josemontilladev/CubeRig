@@ -10,6 +10,7 @@ import * as dev from './device.js';
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, CAT, VIEW, setView } from './gear.js';
 import { icon } from './icons.js';
+import { confirmDialog } from './ui.js';
 import { knob as knobBase } from './knob.js';
 import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
@@ -161,7 +162,7 @@ async function writeSlot(n, record, name) {
 }
 async function saveImportedIr() {
   const ir = S.ir, n = S.irSlot || P().ir || 8; if (!ir) return;
-  if (!confirm(`¿Guardar «${shortName(ir.name)}» en Cab ${n} de la pedalera?\n\nSustituye la IR que hay ahora en ese hueco. CubeRig guarda una copia para que puedas volver a la original.`)) return;
+  if (!await confirmDialog({ icon: 'save', title: `Guardar en Cab ${n}`, text: `«${shortName(ir.name)}» sustituye la IR que hay ahora en ese hueco de la pedalera. CubeRig guarda una copia para que puedas volver a la original. Tarda unos 10 segundos.`, ok: 'Guardar' })) return;
   const ok = await writeSlot(n, romRecord(ir.prep.samples, ir.distance / 100), ir.name);
   if (ok) {
     S.ir = null; P().ir = n; dev.setLive(S.cur, 'ir', n); paintDirty();
@@ -171,7 +172,7 @@ async function saveImportedIr() {
 }
 async function restoreSlot(n) {
   const o = originalSlot(n); if (!o) return;
-  if (!confirm(`¿Volver a poner en Cab ${n} la IR que tenía la pedalera?`)) return;
+  if (!await confirmDialog({ icon: 'undo', title: `Restaurar Cab ${n}`, text: `Vuelve a poner en Cab ${n} la IR que traía la pedalera.`, ok: 'Restaurar' })) return;
   const ok = await writeSlot(n, o, null);
   if (ok) { dev.setLive(S.cur, 'ir', P().ir); toast(`Cab ${n} vuelve a tener su IR original`); }
   renderDetail(); paintChain();

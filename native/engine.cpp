@@ -216,7 +216,7 @@ struct NamSlot {
 
 // ── Parámetros (los toca el hilo de control; el de audio los lee) ────────────
 struct Params {
-  std::atomic<float> inputDb{0}, gateDb{-62}, volumeDb{-6};
+  std::atomic<float> inputDb{0}, gateDb{-62}, volumeDb{-6}, masterDb{0}, gateHoldMs{150}, gateRelMs{150}, gateRangeDb{-80};
   std::atomic<bool> gateOn{true}, ampOn{true}, cabOn{true};
   std::atomic<bool> pedOn[3] = {true, true, true};          // «pedal», «pedal2», «pedal3»
   std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
@@ -382,11 +382,13 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   }
 
   const int n = (int)std::min<ma_uint32>(frames, MAXF);
-  const float inT = dbToLin(E.p.inputDb.load()), volT = dbToLin(E.p.volumeDb.load());
+  const float inT = dbToLin(E.p.inputDb.load()), volT = dbToLin(E.p.volumeDb.load() + E.p.masterDb.load());
   const bool gateOn = E.p.gateOn.load();
   const float thOpen = dbToLin(E.p.gateDb.load()), thClose = thOpen * 0.5f;
   const float envA = 1 - std::exp(-1.0f / (0.0005f * (float)SR)), envR = 1 - std::exp(-1.0f / (0.02f * (float)SR));
-  const float gA = 1 - std::exp(-1.0f / (0.001f * (float)SR)), gR = 1 - std::exp(-1.0f / (0.08f * (float)SR));
+  const float gA = 1 - std::exp(-1.0f / (0.001f * (float)SR)), gR = 1 - std::exp(-1.0f / (std::clamp(E.p.gateRelMs.load(), 5.0f, 2000.0f) * 0.001f * (float)SR));
+  const float gFloor = dbToLin(std::clamp(E.p.gateRangeDb.load(), -120.0f, 0.0f));
+  const int gHoldN = (int)(std::clamp(E.p.gateHoldMs.load(), 0.0f, 2000.0f) * 0.001f * SR);
   const float sm = 1 - std::exp(-1.0f / (0.01f * (float)SR));
   float pkIn = E.peakIn.load(), pOutPk = E.peakOut.load();
   const bool tun = gTuner.load(std::memory_order_relaxed);
@@ -402,9 +404,9 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     x *= E.sIn;
     E.gEnv += (std::fabs(x) - E.gEnv) * (std::fabs(x) > E.gEnv ? envA : envR);
     if (gateOn) {
-      if (E.gEnv > thOpen) { E.gOpen = true; E.gHold = (int)(0.05 * SR); }
+      if (E.gEnv > thOpen) { E.gOpen = true; E.gHold = gHoldN; }
       else if (E.gEnv < thClose) { if (E.gHold > 0) E.gHold--; else E.gOpen = false; }
-      float tgt = E.gOpen ? 1.0f : 0.0f;
+      float tgt = E.gOpen ? 1.0f : gFloor;
       E.gGain += (tgt - E.gGain) * (tgt > E.gGain ? gA : gR);
     } else E.gGain = 1;
     E.bufA[i] = x * E.gGain;
@@ -807,7 +809,7 @@ static void keepOnly(const json& c) {
 static void setParams(const json& c) {
   auto f = [&](const char* k, std::atomic<float>& a) { if (c.contains(k)) a = c[k].get<float>(); };
   auto b = [&](const char* k, std::atomic<bool>& a) { if (c.contains(k)) a = c[k].get<bool>(); };
-  f("input", E.p.inputDb); f("gate", E.p.gateDb); f("volume", E.p.volumeDb);
+  f("input", E.p.inputDb); f("gate", E.p.gateDb); f("volume", E.p.volumeDb); f("master", E.p.masterDb); f("gateHold", E.p.gateHoldMs); f("gateRelease", E.p.gateRelMs); f("gateRange", E.p.gateRangeDb);
   b("gateOn", E.p.gateOn); b("ampOn", E.p.ampOn); b("cabOn", E.p.cabOn); f("ampLevel", E.p.ampLevel);
   b("pedalOn", E.p.pedOn[0]); b("pedal2On", E.p.pedOn[1]); b("pedal3On", E.p.pedOn[2]);
   f("pedalLevel", E.p.pedLevel[0]); f("pedal2Level", E.p.pedLevel[1]); f("pedal3Level", E.p.pedLevel[2]);
@@ -879,7 +881,7 @@ static void render(const json& c) {
   if (!readWav(c.value("in", ""), in, rate, err)) { send({{"ev", "render"}, {"ok", false}, {"message", err}}); return; }
   if (rate != 48000) { send({{"ev", "render"}, {"ok", false}, {"message", "El WAV de entrada tiene que ser de 48 kHz"}}); return; }
   // Estado limpio, como al arrancar el audio.
-  E.gEnv = 0; E.gGain = 1; E.gOpen = true; E.gHold = 0; E.sIn = dbToLin(E.p.inputDb.load()); E.sVol = dbToLin(E.p.volumeDb.load()); E.limGain = 1;
+  E.gEnv = 0; E.gGain = 1; E.gOpen = true; E.gHold = 0; E.sIn = dbToLin(E.p.inputDb.load()); E.sVol = dbToLin(E.p.volumeDb.load() + E.p.masterDb.load()); E.limGain = 1;
   E.sCab = (E.cab.load() && E.p.cabOn.load()) ? 1.0f : 0.0f;
   resetModels(128);
   std::vector<float> out(in.size() * 2);

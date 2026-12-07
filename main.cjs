@@ -147,7 +147,38 @@ function openStore(url) {
   storeWin.on('closed', () => { storeWin = null; });
 }
 // Archivos soltados en la ventana (ZIP de TONE3000, o varios .nam/.wav): se copian a descargas y entran como una descarga más.
-ipcMain.handle('lib:import', async (_e, files) => {
+ipcMain.handle('lib:import', (_e, files) => importPaths(files));
+// Carpeta «Descargas» de Windows: lo que llega de TONE3000 bajado con el navegador entra solo.
+// Solo archivos nuevos mientras la app está abierta, y cuando ya terminaron de escribirse.
+const seenDl = new Map();
+let dlWatcher = null;
+function watchDownloads() {
+  let dir; try { dir = app.getPath('downloads'); } catch (_) { return; }
+  if (!dir || !fs.existsSync(dir)) return;
+  const started = Date.now();
+  try {
+    dlWatcher = fs.watch(dir, (_t, fname) => {
+      if (!fname || !/\.(nam|wav|zip)$/i.test(fname)) return;
+      const f = path.join(dir, String(fname));
+      clearTimeout(seenDl.get(f)?.t);
+      const check = (last, tries) => {
+        let st; try { st = fs.statSync(f); } catch (_) { return; }
+        if (!st.isFile() || Math.max(st.mtimeMs, st.birthtimeMs) < started - 2000) return;
+        const sig = st.size + ':' + st.mtimeMs;
+        if (seenDl.get(f)?.done === sig) return;
+        // Tamaño igual en dos lecturas seguidas: la descarga terminó.
+        if (sig !== last && tries < 40) { seenDl.set(f, { t: setTimeout(() => check(sig, tries + 1), 700) }); return; }
+        seenDl.set(f, { done: sig });
+        // Los .wav sueltos en Descargas pueden ser de cualquier cosa: solo se toman si parecen IR (pequeños).
+        if (/\.wav$/i.test(f) && st.size > 2e6) return;
+        (/\.zip$/i.test(f) ? zipHasTones(f) : Promise.resolve(true)).then((ok) => ok && importPaths([f]).then(() => { if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) mainWin.flashFrame(true); })).catch(() => {});
+      };
+      seenDl.set(f, { t: setTimeout(() => check('', 0), 700) });
+    });
+  } catch (_) { dlWatcher = null; }
+}
+app.on('will-quit', () => { try { dlWatcher?.close(); } catch (_) {} });
+async function importPaths(files) {
   for (const p of (Array.isArray(files) ? files : []).slice(0, 50)) {
     const src = path.resolve(String(p || '')), ext = path.extname(src).toLowerCase();
     if (!['.nam', '.wav', '.zip'].includes(ext) || !fs.existsSync(src)) continue;
@@ -160,7 +191,13 @@ ipcMain.handle('lib:import', async (_e, files) => {
     catch (err) { toWin({ ev: 'store', ok: false, name: path.basename(src), message: err.message }); }
   }
   return true;
-});
+}
+// ¿Trae el ZIP algún .nam o .wav? (para no abrir cualquier ZIP que caiga en Descargas)
+function zipHasTones(file) {
+  const { execFile } = require('child_process');
+  const tar = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'tar.exe');
+  return new Promise((res) => execFile(tar, ['-tf', file], { windowsHide: true, maxBuffer: 8e6 }, (err, out) => res(!err && /\.(nam|wav)\s*$/im.test(String(out)))));
+}
 ipcMain.on('store:open', (_e, url) => openStore(typeof url === 'string' && url.startsWith(STORE_URL) ? url : undefined));
 // La ventana pide los bytes de un .wav descargado (solo de la carpeta de descargas).
 ipcMain.handle('store:readWav', (_e, file) => { const f = path.resolve(String(file)); if (!f.startsWith(dlDir() + path.sep) || !/\.wav$/i.test(f)) return null; try { return fs.readFileSync(f); } catch (_) { return null; } });
@@ -250,7 +287,12 @@ function createWindow() {
 }
 
 if (process.platform === 'win32') app.setAppUserModelId('com.cuberig.app');   // icono propio en la barra de tareas
+// Una sola copia abierta: dos a la vez se pelean por la pedalera y la segunda no ve las escenas guardadas.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', () => { if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
 app.whenReady().then(() => {
+  if (!gotLock) return;
   protocol.handle('cuberig', (req) => {
     const u = new URL(req.url);
     const file = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname)));
@@ -260,6 +302,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED.has(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => ALLOWED.has(perm));
   createWindow();
+  watchDownloads();
   // Primera búsqueda a los 8 s (sin frenar el arranque) y luego cada 30 min, en silencio.
   setTimeout(() => checkUpdates(true), 8000);
   setInterval(() => checkUpdates(true), 30 * 60 * 1000);

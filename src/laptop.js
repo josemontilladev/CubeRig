@@ -385,7 +385,7 @@ function dlAdd(it) {
 E?.on((ev) => {
   if (ev.ev !== 'store') return;
   if (ev.kind === 'start') { if (!/\.(nam|wav|zip)$/i.test(ev.name)) return; dlAdd({ name: ev.name.replace(/\.(nam|wav|zip)$/i, ''), busy: true, file: ev.name.replace(/\.(nam|wav|zip)$/i, '') }); return; }
-  if (ev.kind === 'zipdone') { DL.items = DL.items.filter((x) => !(x.busy && x.file === ev.name)); paintDownloads(); return; }
+  if (ev.kind === 'zipdone') { DL.items = DL.items.filter((x) => !(x.busy && x.file === ev.name)); paintDownloads(); if (ev.count > 1) toast(`${ev.name}: ${ev.count} archivos guardados en la biblioteca`); return; }
   if (ev.kind === 'nam') dlAdd(ev.ok ? { name: ev.name, kind: 'nam', key: ev.key, gearType: ev.gearType, file: ev.name } : { name: ev.name, error: 'No es un modelo .nam válido', file: ev.name });
   else if (!ev.ok) dlAdd({ name: ev.name, error: ev.message || 'No se pudo usar', file: ev.name });
 });

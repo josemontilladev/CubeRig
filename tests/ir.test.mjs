@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { parseWav, prepareIr, livePayload, minimumPhase, response, toWav, parseIrRecord, IR_TAPS } from '../src/ir.js';
 import { memCheck, parse, sysex } from '../src/proto.js';
 
@@ -31,9 +31,14 @@ test('fase mínima: misma respuesta y más energía al principio', () => {
   assert.ok(Math.max(...a.map((o, i) => Math.abs(o.db - b[i].db))) < 0.5);
 });
 
+// IR de gabinete sintética (siempre) y, si existe la carpeta local test-irs/ (no va en el repo: son IR de terceros), también esas.
 test('las IR de prueba se leen', () => {
-  for (const f of readdirSync(new URL('../test-irs/', import.meta.url)).filter((n) => n.endsWith('.wav'))) {
-    const w = parseWav(readFileSync(new URL('../test-irs/' + f, import.meta.url)));
+  const synth = new Float32Array(1500).map((_, i) => Math.exp(-i / 90) * Math.sin(i * 0.9 + Math.sin(i * 0.13) * 2));
+  assert.ok(prepareIr(parseWav(toWav(synth))).kept > 0.9, 'sintética');
+  const dir = new URL('../test-irs/', import.meta.url);
+  if (!existsSync(dir)) return;
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.wav'))) {
+    const w = parseWav(readFileSync(new URL(f, dir)));
     const ir = prepareIr(w);
     assert.ok(ir.kept > 0.9, f);
   }

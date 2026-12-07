@@ -1,3 +1,7 @@
 node_modules/
 bin/*.pdb
 dist/
+# Archivos de prueba de terceros (modelos NAM e IR): solo en local
+test-nam/
+test-irs/
+start.cmd

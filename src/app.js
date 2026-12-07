@@ -15,13 +15,14 @@ import { irGraph } from './irgraph.js';
 import { initLaptop } from './laptop.js';
 import { initRemote } from './remote.js';
 import { initPedalMonitor } from './pedalmon.js';
-import { parseWav, prepareIr, livePayload, response, parseIrRecord, toWav } from './ir.js';
+import { parseWav, prepareIr, livePayload, romRecord, response, parseIrRecord, toWav, base64ToFloats } from './ir.js';
 
 const $ = (s) => document.querySelector(s);
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } };
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LETTERS = ['A', 'B', 'C'];
+let cabsBusy = false; // leyendo las 8 IR de la pedalera
 
 const S = {
   presets: FACTORY.map((b) => decodePreset(b)),   // lo que se edita
@@ -31,6 +32,10 @@ const S = {
   sel: 'amp',
   ir: null,          // IR importada: { name, wav, prep, mode, distance, onPedal, sending }
   cabIrs: [],        // las 8 IR guardadas en la pedalera, leídas al conectar
+  cabRaw: [],        // sus bytes tal cual (para saber si un hueco cambió respecto a la copia original)
+  irSave: null,      // guardado en curso { n, f, phase }
+  irSlot: 0,         // hueco elegido para guardar la IR importada
+  libIrs: null,      // IR de la biblioteca (las descargadas o cargadas en modo portátil)
   cabLoading: null,  // progreso de esa lectura (0–1) o null
 };
 const P = () => S.presets[S.cur];
@@ -118,6 +123,77 @@ $('#chain').addEventListener('click', (e) => {
 const cabLabel = () => (S.ir?.onPedal ? S.ir.name : CABS[P().ir]);
 const shortName = (n) => n.replace(/\.wav$/i, '').slice(0, 28);
 
+// ── Huecos de IR de la pedalera ───────────────────────────────────────────
+const irNames = () => ld('cuberig.irNames', {});
+const toB64 = (u8) => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+const fromB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+function slotLabel(n) {
+  const rec = S.cabIrs[n - 1], nm = irNames()[n];
+  return `Cab ${n}` + (nm ? ' · ' + shortName(nm) : rec ? (rec.empty ? ' · vacío' : rec.flag === 1 ? ' · de fábrica' : ' · tuya') : '');
+}
+/** La IR que tenía el hueco la primera vez que CubeRig leyó la pedalera. */
+function originalSlot(n) { const t = ld('cuberig.irBackup', null)?.slots?.[n - 1]; return t ? fromB64(t) : null; }
+function slotChanged(n) {
+  const o = originalSlot(n), r = S.cabRaw[n - 1];
+  return !!(o && r && (o.length !== r.length || o.some((b, i) => b !== r[i])));
+}
+function saveText() {
+  const v = S.irSave; if (!v) return '';
+  return v.phase === 'copia' ? 'Copiando la actual…' : v.phase === 'borrando' ? 'Preparando el hueco…' : v.phase === 'comprobando' ? 'Comprobando… ' + Math.round(v.f * 100) + ' %' : 'Guardando… ' + Math.round(v.f * 100) + ' %';
+}
+/** Guarda un registro de IR en el hueco n (1–8) y apunta lo que había para poder volver atrás. */
+async function writeSlot(n, record, name) {
+  if (S.irSave || !dev.state.connected) return false;
+  S.irSave = { n, f: 0, phase: 'copia' }; renderDetail();
+  let last = 0, ok = false;
+  try {
+    const before = await dev.saveIrSlot(n - 1, record, (f, phase) => {
+      S.irSave.f = f; S.irSave.phase = phase;
+      const now = performance.now(); if (now - last > 150) { last = now; const b = document.querySelector('[data-ir="save"], [data-ir="restore"]'); if (b) b.textContent = saveText(); }
+    });
+    const hist = ld('cuberig.irSlotHistory', []); hist.unshift({ at: new Date().toISOString(), slot: n, before: toB64(before) }); sv('cuberig.irSlotHistory', hist.slice(0, 12));
+    S.cabRaw[n - 1] = Uint8Array.from(record); S.cabIrs[n - 1] = parseIrRecord(record);
+    const names = irNames(); if (name) names[n] = name; else delete names[n]; sv('cuberig.irNames', names);
+    ok = true;
+  } catch (err) { toast('No se pudo guardar la IR: ' + err.message, true); }
+  S.irSave = null;
+  return ok;
+}
+async function saveImportedIr() {
+  const ir = S.ir, n = S.irSlot || P().ir || 8; if (!ir) return;
+  if (!confirm(`¿Guardar «${shortName(ir.name)}» en Cab ${n} de la pedalera?\n\nSustituye la IR que hay ahora en ese hueco. CubeRig guarda una copia para que puedas volver a la original.`)) return;
+  const ok = await writeSlot(n, romRecord(ir.prep.samples, ir.distance / 100), ir.name);
+  if (ok) {
+    S.ir = null; P().ir = n; dev.setLive(S.cur, 'ir', n); paintDirty();
+    toast(`Guardada en Cab ${n}: ya suena sin el PC. Pulsa «Guardar» para que el preset ${LETTERS[S.cur]} use siempre Cab ${n}.`);
+  }
+  renderDetail(); paintChain();
+}
+async function restoreSlot(n) {
+  const o = originalSlot(n); if (!o) return;
+  if (!confirm(`¿Volver a poner en Cab ${n} la IR que tenía la pedalera?`)) return;
+  const ok = await writeSlot(n, o, null);
+  if (ok) { dev.setLive(S.cur, 'ir', P().ir); toast(`Cab ${n} vuelve a tener su IR original`); }
+  renderDetail(); paintChain();
+}
+async function loadLibIrs() {
+  const E = window.cuberigEngine; if (!E?.libList) { S.libIrs = []; return; }
+  try { S.libIrs = (await E.libList()).filter((x) => x.kind === 'ir'); } catch (_) { S.libIrs = []; }
+  if (S.sel === 'cab') renderDetail();
+}
+async function useLibIr(key) {
+  const it = S.libIrs?.find((x) => x.key === key); if (!it) return;
+  try {
+    const b64 = await window.cuberigEngine.libGet('ir', key); if (!b64) throw new Error('no está en la biblioteca');
+    const wav = { samples: base64ToFloats(b64), rate: 48000, bits: 32, channels: 1 };
+    S.ir = { name: it.name || 'IR de la biblioteca', wav, mode: 'auto', distance: 50, onPedal: false, sending: null, prep: prepareIr(wav) };
+    renderDetail(); paintChain();
+    toast(`IR «${shortName(S.ir.name)}» lista` + (dev.state.connected ? ': pruébala o guárdala en la pedalera' : ''));
+  } catch (err) { toast('No se pudo abrir la IR: ' + err.message, true); }
+}
+const libSelect = () => (S.libIrs?.length
+  ? `<label class="irsel">Biblioteca <select data-ir="lib"><option value="">Elige una IR…</option>${S.libIrs.slice(0, 200).map((x) => `<option value="${esc(x.key)}">${esc(shortName(x.name || x.key))}</option>`).join('')}</select></label>` : '');
+
 function irPanelHtml() {
   const ir = S.ir;
   if (!ir) {
@@ -127,15 +203,19 @@ function irPanelHtml() {
       : rec && !rec.empty ? irGraph(rec.samples)
       : `<div class="irph">${S.cabLoading != null ? 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %' : dev.state.connected ? 'Este gabinete está vacío' : 'Conecta la pedalera para ver su IR'}</div>`;
     return `<div class="irpanel">
-      <div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(CABS[n])}</b><span>${n === 0 ? 'Gabinete apagado' : rec && !rec.empty ? `Guardada en la pedalera · ${rec.flag === 1 ? 'de fábrica' : 'tuya'} · distancia ${Math.round(rec.distance * 100)} %` : 'Guardada en la pedalera'}</span></div></div>${graph}</div>
+      <div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(CABS[n])}</b><span>${n === 0 ? 'Gabinete apagado' : rec && !rec.empty ? `Guardada en la pedalera · ${irNames()[n] ? esc(shortName(irNames()[n])) : rec.flag === 1 ? 'de fábrica' : 'tuya'} · distancia ${Math.round(rec.distance * 100)} %` : 'Guardada en la pedalera'}</span></div></div>${graph}</div>
       <div class="irpanel-side"><b class="irside-t">Usa tu propia IR</b><span class="note">Un WAV de gabinete (TONE3000, Celestion, OwnHammer…). CubeRig lo pasa a 48 kHz y lo ajusta a las 512 muestras de la pedalera. También puedes arrastrarlo a la ventana.</span>
         <button type="button" class="btn btn-primary" data-ir="pick">Importar WAV…</button>
-        ${rec && !rec.empty ? '<button type="button" class="btn btn-ghost" data-ir="export">Exportar esta IR (WAV)</button>' : ''}</div></div>`;
+        ${libSelect()}
+        ${rec && !rec.empty ? '<button type="button" class="btn btn-ghost" data-ir="export">Exportar esta IR (WAV)</button>' : ''}
+        ${n > 0 && slotChanged(n) ? `<button type="button" class="btn btn-ghost" data-ir="restore" data-n="${n}"${dev.state.connected && !S.irSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Volver a la IR original'}</button>` : ''}</div></div>`;
   }
   const p = ir.prep, pct = (v) => (v * 100).toFixed(1).replace('.', ',') + ' %';
   const src = `${(p.sourceRate / 1000).toString().replace('.', ',')} kHz · ${p.sourceBits} bits · ${p.sourceChannels === 1 ? 'mono' : p.sourceChannels + ' canales (se usa el 1.º)'} · ${Math.round(p.sourceMs)} ms`;
   const fix = [p.resampled ? 'pasada a 48 kHz' : 'ya estaba a 48 kHz', p.minPhase ? 'optimizada (fase mínima)' : 'recorte directo', 'pico a 0 dB'].join(' · ');
   const sending = ir.sending != null;
+  const slotPick = S.irSlot || P().ir || 8;
+  const canSave = dev.state.connected && !sending && !S.irSave && !cabsBusy;
   return `<div class="irpanel">
     <div class="irpanel-main">
       <div class="irpanel-head"><div><b title="${esc(ir.name)}">${esc(shortName(ir.name))}</b><span>${esc(src)}</span></div>
@@ -149,9 +229,12 @@ function irPanelHtml() {
         <option value="min"${ir.mode === 'min' ? ' selected' : ''}${p.canMinPhase ? '' : ' disabled'}>Fase mínima</option>
         <option value="lin"${ir.mode === 'lin' ? ' selected' : ''}>Recorte directo</option></select></label>
       <label class="irdist">Distancia <input type="range" min="0" max="100" value="${ir.distance}" data-ir="dist"><output>${ir.distance} %</output></label>
-      <button type="button" class="btn btn-primary" data-ir="send"${dev.state.connected && !sending ? '' : ' disabled'}>${sending ? 'Enviando… ' + Math.round(ir.sending * 100) + ' %' : ir.onPedal ? 'Volver a enviar' : 'Probar en la pedalera'}</button>
+      <button type="button" class="btn btn-ghost" data-ir="send"${dev.state.connected && !sending && !S.irSave ? '' : ' disabled'}>${sending ? 'Enviando… ' + Math.round(ir.sending * 100) + ' %' : ir.onPedal ? 'Volver a enviar' : 'Probar en la pedalera'}</button>
       <div class="irbtns"><button type="button" class="btn btn-ghost" data-ir="pick">Otra IR…</button><button type="button" class="btn btn-ghost" data-ir="clear">Quitar</button></div>
-      <span class="note">${dev.state.connected ? 'Es una prueba, no se guarda: al cambiar de gabinete o apagar la pedalera vuelve la IR guardada.' : 'Conecta la pedalera para probarla.'}</span>
+      <div class="irsave"><b class="irside-t">Guardar en la pedalera</b>
+        <div class="irsave-row"><select data-ir="slot" aria-label="Hueco de la pedalera">${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<option value="${k}"${k === slotPick ? ' selected' : ''}>${esc(slotLabel(k))}</option>`).join('')}</select>
+        <button type="button" class="btn btn-primary" data-ir="save"${canSave ? '' : ' disabled'}>${S.irSave ? saveText() : 'Guardar'}</button></div>
+        <span class="note">${!dev.state.connected ? 'Conecta la pedalera para probarla o guardarla.' : cabsBusy ? 'Leyendo las IR de la pedalera… ' + Math.round((S.cabLoading || 0) * 100) + ' %' : '«Probar» no guarda. «Guardar» la deja en la pedalera, también sin el PC.'}</span></div>
     </div></div>`;
 }
 
@@ -209,6 +292,11 @@ function renderDetail() {
   }));
   d.querySelectorAll('[data-ir="pick"]').forEach((b) => b.addEventListener('click', () => $('#ir-file').click()));
   d.querySelector('[data-ir="send"]')?.addEventListener('click', sendIr);
+  d.querySelector('[data-ir="save"]')?.addEventListener('click', saveImportedIr);
+  d.querySelector('[data-ir="restore"]')?.addEventListener('click', (e) => restoreSlot(+e.currentTarget.dataset.n));
+  d.querySelector('[data-ir="slot"]')?.addEventListener('change', (e) => { S.irSlot = +e.target.value; const b = d.querySelector('[data-ir="save"]'); });
+  d.querySelector('[data-ir="lib"]')?.addEventListener('change', (e) => { if (e.target.value) useLibIr(e.target.value); });
+  if (fx.id === 'cab' && S.libIrs == null) { S.libIrs = []; loadLibIrs(); }
   d.querySelector('[data-ir="export"]')?.addEventListener('click', () => {
     const n = P().ir, rec = S.cabIrs[n - 1]; if (!rec) return;
     const a = document.createElement('a');
@@ -246,6 +334,7 @@ async function connectAndRead() {
     const ok = dev.state.connected || await dev.connect();
     if (!ok) { toast(dev.state.error || 'No se encontró la pedalera', true); return; }
     const raw = await dev.readPresets();
+    backupPresets(raw);
     S.saved = raw.map(decodePreset);
     S.presets = raw.map(decodePreset);
     renderAll();
@@ -255,16 +344,21 @@ async function connectAndRead() {
   } catch (err) { toast(err.message, true); }
   finally { $('#btn-connect').disabled = false; paintStatus(); }
 }
+// Copia de los presets cada vez que se leen de la pedalera (las 30 últimas distintas).
+function backupPresets(raw) {
+  const list = ld('cuberig.presetBackups', []);
+  if (list[0] && JSON.stringify(list[0].presets) === JSON.stringify(raw)) return;
+  list.unshift({ at: new Date().toISOString(), why: 'leídos al conectar', presets: raw }); sv('cuberig.presetBackups', list.slice(0, 30));
+}
 // Lee las 8 IR guardadas (unos 20 s, sin bloquear la edición) y guarda una copia la primera vez.
-let cabsBusy = false;
 async function readCabs() {
   if (cabsBusy || !dev.state.connected) return;
   cabsBusy = true; S.cabIrs = [];
   const raw = [];
   try {
     for (let n = 0; n < 8; n++) {
-      const bytes = await dev.readIrSlot(n, (f) => { S.cabLoading = (n + f) / 8; if (S.sel === 'cab' && !S.ir) paintCabProgress(); });
-      raw.push(bytes); S.cabIrs[n] = parseIrRecord(bytes);
+      const bytes = await dev.readIrSlot(n, (f) => { S.cabLoading = (n + f) / 8; if (S.sel === 'cab') paintCabProgress(); });
+      raw.push(bytes); S.cabRaw[n] = Uint8Array.from(bytes); S.cabIrs[n] = parseIrRecord(bytes);
       if (S.sel === 'cab' && !S.ir && P().ir === n + 1) renderDetail();
     }
     if (!localStorage.getItem('cuberig.irBackup')) {
@@ -275,7 +369,7 @@ async function readCabs() {
   S.cabLoading = null; cabsBusy = false;
   if (S.sel === 'cab') renderDetail();
 }
-function paintCabProgress() { const ph = document.querySelector('.irph'); if (ph && S.cabLoading != null && /Leyendo/.test(ph.textContent)) ph.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; }
+function paintCabProgress() { const nt = document.querySelector('.irsave .note'); if (nt && S.cabLoading != null && /Leyendo/.test(nt.textContent)) nt.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; const ph = document.querySelector('.irph'); if (ph && S.cabLoading != null && /Leyendo/.test(ph.textContent)) ph.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; }
 $('#btn-connect').addEventListener('click', connectAndRead);
 $('#btn-save').addEventListener('click', async () => {
   if (!dev.state.connected) return;
@@ -340,7 +434,14 @@ document.querySelectorAll('[data-view]').forEach((b) => { b.innerHTML = icon(b.d
 const paintViews = () => document.querySelectorAll('[data-view]').forEach((b) => { const on = b.dataset.view === (document.body.classList.contains('view-real') ? 'real' : 'modern'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
 window.addEventListener('cuberig:view', () => { paintViews(); renderChain(); });
 document.body.classList.toggle('view-real', VIEW === 'real'); paintViews();
-document.querySelectorAll('[data-mode="pedal"]').forEach((b) => b.addEventListener('click', () => { if (dev.state.connected && !S.cabIrs.length) readCabs(); }));
+window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
+// En modo pedalera, al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
+const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };
+dev.onDevice((e) => {
+  if (e.type !== 'footswitch' || document.body.classList.contains('mode-laptop') || e.combo === 'pedal') return;
+  P()[FS_SW[e.fs]] = e.on ? 1 : 0;
+  paintChain(); paintDirty(); if (EFFECTS.find((f) => f.id === S.sel)?.sw === FS_SW[e.fs]) renderDetail();
+});
 initPedalMonitor();
 // Al abrir: intenta conectar sola (si la pedalera está enchufada).
 connectAndRead();

@@ -3,7 +3,7 @@
 // de M-VAVE). Cada mensaje es un paquete de bytes:
 //   00 59 | CMD | LEN (3 bytes, little-endian) | payload | CHK = ~suma(payload) & 0xFF
 // empaquetado en 7 bits (flujo little-endian desde el bit más bajo) dentro de F0 … F7.
-//   0x11 identificar · 0x12 estado · 0x22 escribir · 0x23 leer · 0x24 comprobar · 0x00 ACK
+//   0x11 identificar · 0x12 estado · 0x21 borrar sector · 0x22 escribir · 0x23 leer · 0x24 comprobar · 0x00 ACK
 // ─────────────────────────────────────────────────────────────────────────
 
 export function checksum(payload) { let s = 0; for (const b of payload) s = (s + b) & 0xff; return (~s) & 0xff; }
@@ -34,6 +34,8 @@ export const identify = () => sysex(0x11);
 export const status = () => sysex(0x12);
 export const readMem = (type, addr, len) => sysex(0x23, [type, ...le(addr, 4), ...le(len, 3)]);
 export const writeMem = (type, addr, data) => sysex(0x22, [type, ...le(addr, 4), ...le(data.length, 3), ...data]);
+/** 0x21: borra un sector de 4 KB de la memoria permanente (solo se usa en la zona de las IR). */
+export const eraseMem = (type, addr) => sysex(0x21, [type, ...le(addr, 4)]);
 /** 0x24: CubeSuite la manda tras escribir una IR (tipo, dirección, valor de 4 bytes; la pedalera confirma). */
 export const memCheck = (type, addr, value) => sysex(0x24, [type, ...le(addr, 4), ...le(value, 4)]);
 

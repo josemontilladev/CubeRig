@@ -660,10 +660,10 @@ function initScenes() {
     const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else removeBank(); }
   });
   document.addEventListener('pointerdown', (e) => { const m = $('#lt-scene-actions .menu'); if (m && !m.hidden && !e.target.closest('.menu-wrap')) m.hidden = true; });
-  // Footswitches de la pedalera → escenas (solo en modo portátil).
+  // Footswitches de la pedalera → escenas (modo portátil). A y C a la vez → cambia de modo (en los dos modos).
   dev.onDevice((e) => {
-    if (e.type === 'footswitch' && S.mode === 'laptop') { footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
-    if (e.type === 'state') { dev.watchFootswitches(S.mode === 'laptop' && dev.state.connected); if (S.mode === 'laptop') paintScenes(); }
+    if (e.type === 'footswitch') onFootswitch(e);
+    if (e.type === 'state') { watchFs(); if (S.mode === 'laptop') paintScenes(); }
   });
 }
 
@@ -678,11 +678,34 @@ function onWindowDrop(e) {
   return true;
 }
 
+// Vigilancia de footswitches: rápida en modo portátil (escenas), más tranquila en modo pedalera (solo A+C y secciones).
+const FS_PAUSE_PEDAL = 200;
+const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
+// A+C: la pedalera ve dos pisadas casi juntas. La primera ya cambió de escena: se deshace y se cambia de modo.
+const combo = { A: 0, C: 0, before: null, at: 0 };
+function onFootswitch(e) {
+  const now = performance.now(), win = S.mode === 'laptop' ? 450 : 650;
+  if (e.fs === 'A' || e.fs === 'C') {
+    const other = e.fs === 'A' ? 'C' : 'A';
+    if (now - combo[other] < win) {
+      combo.A = combo.C = 0;
+      if (S.mode === 'laptop' && combo.before != null && now - combo.at < win + 100) setScene(combo.before, 'footswitch');
+      const next = S.mode === 'laptop' ? 'pedal' : 'laptop';
+      setMode(next); e.combo = next;
+      toast(next === 'laptop' ? 'A + C: modo portátil (NAM)' : 'A + C: modo pedalera');
+      return;
+    }
+    combo[e.fs] = now;
+  }
+  if (S.mode === 'laptop') { combo.before = S.sc.active; combo.at = now; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
+}
+
 export function setMode(mode) {
   S.mode = mode; sv('cuberig.mode', mode);
   document.body.classList.toggle('mode-laptop', mode === 'laptop');
   document.querySelectorAll('[data-mode]').forEach((b) => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-selected', b.dataset.mode === mode); });
-  dev.watchFootswitches(mode === 'laptop' && dev.state.connected);
+  watchFs();
+  window.dispatchEvent(new CustomEvent('cuberig:mode', { detail: mode }));
   if (mode === 'laptop') { if (E) send({ cmd: 'devices' }); paintTop(); paintScenes(); paintChain(); renderDetail(); }
 }
 

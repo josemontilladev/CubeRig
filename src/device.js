@@ -7,7 +7,7 @@
 // Cada escritura espera el ACK (0x00, estado 0). Sin pedal: modo demo.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { identify, readMem, writeMem, memCheck, parse, readReply, status } from './proto.js';
+import { identify, readMem, writeMem, eraseMem, memCheck, parse, readReply, status } from './proto.js';
 import { PRESET_SIZE, PRESET_COUNT, liveAddr } from './model.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -151,6 +151,39 @@ export function previewIr(payload, onProgress) {
   });
 }
 
+/**
+ * Guarda una IR para siempre en uno de los 8 huecos (como «Guardar» de CubeSuite):
+ * borrar el sector (0x21) → escribir el registro de 0x808 bytes en trozos de 128 → releer y comparar.
+ * Solo toca 0x69000–0x70FFF: el firmware vive en la misma memoria y escribir fuera podría inutilizar la pedalera.
+ * Devuelve lo que había antes en el hueco (para poder volver atrás).
+ */
+export async function saveIrSlot(n, record, onProgress) {
+  if (!Number.isInteger(n) || n < 0 || n > 7) throw new Error('Hueco de IR no válido');
+  if (!(record instanceof Uint8Array) || record.length !== IR_RECORD) throw new Error('Registro de IR no válido');
+  const addr = IR_SLOT_BASE + n * IR_SLOT_STRIDE;
+  if (addr < 0x69000 || addr + IR_SLOT_STRIDE > 0x71000) throw new Error('Dirección fuera de la zona de IR');
+  if (!state.connected) throw new Error('Sin pedal conectado');
+  const before = await readBlock(0, addr, IR_RECORD, 32, (f) => onProgress?.(f * 0.3, 'copia'));
+  await exclusive(async () => {
+    if (!state.connected) throw new Error('Sin pedal conectado');
+    onProgress?.(0.3, 'borrando');
+    const r = await request(eraseMem(0, addr), 'ack', 30000);
+    const st = r && r.payload ? r.payload[0] : 0;
+    if (st !== 0) throw new Error('La pedalera no dejó borrar el hueco (' + st + ')');
+    await sleep(80);
+    for (let o = 0; o < record.length; o += 128) {
+      await write(0, addr + o, Array.from(record.subarray(o, o + 128)), 3000);
+      onProgress?.(0.32 + 0.4 * Math.min(1, (o + 128) / record.length), 'escribiendo');
+      await sleep(40);
+    }
+  });
+  await sleep(80);
+  const after = await readBlock(0, addr, IR_RECORD, 32, (f) => onProgress?.(0.72 + f * 0.28, 'comprobando'));
+  const bad = after.findIndex((b, i) => b !== record[i]);
+  if (bad >= 0) throw new Error('La IR guardada no coincide al releerla (byte ' + bad + ')');
+  return Uint8Array.from(before);
+}
+
 // Cambios en vivo: como mucho uno cada 45 ms por parámetro; siempre llega el último.
 const pending = new Map();
 let pumping = false;
@@ -192,8 +225,10 @@ export async function readStatus() {
 // B (DELAY · MOD) en 0x63C y C (TONE · AMP) en 0x10 (0 apagado, 2 encendido).
 // Se leen esos 3 bytes en bucle (unas 3 vueltas por segundo; más rápido colgó la pedalera).
 const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
-export const fsWatch = { running: false, polls: 0, fails: 0, last: null };
-export function watchFootswitches(on) {
+export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30 };
+/** pause: descanso entre vueltas (30 ms en modo portátil; más en modo pedalera, donde solo hace falta ver A+C y las secciones). */
+export function watchFootswitches(on, pause = FS_PAUSE) {
+  fsWatch.pause = pause;
   if (on && !fsWatch.running) { fsWatch.running = true; fsWatch.last = null; fsLoop(++fsGen); }
   else if (!on) fsWatch.running = false;
 }
@@ -215,6 +250,6 @@ async function fsLoop(gen) {
         fsWatch.polls++; fsWatch.last = { ...last };
       } catch (_) { fsWatch.fails++; for (const k in last) delete last[k]; fsWatch.last = null; await sleep(700); }
     } else { for (const k in last) delete last[k]; fsWatch.last = null; }
-    await sleep(state.connected ? FS_PAUSE : 300);
+    await sleep(state.connected ? fsWatch.pause : 300);
   }
 }

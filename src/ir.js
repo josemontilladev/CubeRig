@@ -168,6 +168,14 @@ export function livePayload(samples, distance = IR_DISTANCE) {
   return b;
 }
 
+/** 2056 bytes para guardar en un hueco: u8 0, 3 de relleno, distancia (float32) y 512 muestras float32. */
+export function romRecord(samples, distance = IR_DISTANCE) {
+  const b = new Uint8Array(8 + IR_TAPS * 4), dv = new DataView(b.buffer);
+  dv.setFloat32(4, distance, true);
+  for (let i = 0; i < IR_TAPS; i++) dv.setFloat32(8 + i * 4, samples[i] || 0, true);
+  return b;
+}
+
 /** Sector de IR leído de la pedalera (u8 marca, 3 relleno, float distancia, 512 float) → muestras. */
 export function parseIrRecord(bytes) {
   const u8 = Uint8Array.from(bytes), dv = new DataView(u8.buffer);

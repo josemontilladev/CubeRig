@@ -139,8 +139,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .irpanel-side { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
 .irpanel-side .irsel, .irpanel-side .irdist { justify-content: space-between; }
 .irpanel-side select { flex: 1; max-width: 160px; }
-.irpanel-side .irdist input { flex: 1; width: auto; }
+.irpanel-side .irdist input { flex: 1; width: auto; min-width: 0; }
 .irbtns { display: flex; gap: 8px; }
+.irsave { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.irsave .irside-t { font-size: 13.5px; }
+.irsave-row { display: flex; gap: 8px; }
+.irsave-row select { flex: 1; min-width: 0; height: 36px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--line2); background: #1b1b1c; color: var(--text); font: 600 12.5px var(--body); }
+.irsave-row .btn { height: 36px; padding: 0 16px; }
+.irsave { gap: 7px; padding-top: 10px; }
 .irbtns .btn { flex: 1; height: 34px; }
 @media (max-width: 1180px) { .irpanel { grid-template-columns: minmax(0, 1fr) 210px; gap: 14px; } }
 .irpanel.empty { flex-direction: row; align-items: center; justify-content: space-between; gap: 18px; }
@@ -337,6 +343,10 @@ button.status:hover, button.status[aria-expanded="true"] { background: rgba(255,
   .knob svg { width: 54px; height: 54px; }
   .knob b { font-size: 15px; }
   .detail { min-height: 0; padding: 14px 18px; gap: 18px; }
+  .detail { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); }
+  /* La cadena nunca desaparece: si falta alto, el panel de abajo se desplaza por dentro */
+  .board-wrap { min-height: 222px; }
+  .detail { flex: 0 1 auto; overflow: auto; }
   .detail-info h2 { font-size: 26px; }
   .detail-info h2 .ic { width: 26px; height: 26px; }
 }

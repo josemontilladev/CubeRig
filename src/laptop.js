@@ -828,7 +828,8 @@ function paintScenes() {
   const a = $('#lt-scene-actions');
   const others = S.sc.list.map((x, i) => (i === S.sc.active ? '' : `<button type="button" data-copy="${i}">${icon('copy')}<span>${sceneLabel(i)}</span>${isDefaultName(x.name) ? '' : `<small>${esc(x.name)}</small>`}</button>`)).join('');
   const fsTip = fs ? `Pisa A, B o C para elegir escena${nb > 1 ? '; repisa la activa para pasar al banco siguiente' : ''}. Doble pisada en B: modo pedalera.` : '';
-  a.innerHTML = `<span class="lt-fs-state" title="${fsTip}">${fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
+  const pm = fs && dev.fsWatch.presetMode;
+  a.innerHTML = `<span class="lt-fs-state${pm ? ' warn' : ''}" title="${pm ? 'La pedalera está en modo PRESET: cada pisada carga uno de sus presets y CubeRig no puede saber qué footswitch pisaste. Pisa B y C a la vez para pasar a LIVE.' : fsTip}">${pm ? '<i class="dot warn"></i>Modo PRESET: pisa B+C' : fs ? '<i class="dot on"></i>Footswitches activos' : dev.state.connected ? '<i class="dot"></i>Footswitches parados' : '<i class="dot"></i>Sin pedalera'}</span>
     <div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
     <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
@@ -875,6 +876,11 @@ function initScenes() {
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);
     if (e.type === 'state') { watchFs(); if (S.mode === 'laptop') paintScenes(); }
+    if (e.type === 'presetmode') {
+      if (S.mode === 'laptop') paintScenes();
+      if (e.on && S.mode === 'laptop') toast('La pedalera está en modo PRESET: así no se sabe qué footswitch pisas. Pisa B y C a la vez para pasar a LIVE.', true);
+      else if (!e.on && S.mode === 'laptop') toast('Pedalera en modo LIVE: los footswitches ya eligen escena');
+    }
   });
 }
 

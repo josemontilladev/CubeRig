@@ -239,10 +239,12 @@ export async function readStatus() {
 // Se leen en bucle con una pausa entre vueltas (sin pausas la pedalera se colgó). A y B caen en
 // la misma zona: una sola lectura de 165 bytes (tarda lo mismo que 1 byte, ~20 ms) trae los dos.
 const FS_ADDR = { A: 0x6e0, B: 0x63c, C: 0x10 };
-const FS_READS = [{ addr: 0x63c, len: 0xa5, keys: { B: 0, A: 0xa4 } }, { addr: 0x10, len: 1, keys: { C: 0 } }];
+// La lectura de C trae también 0x11 (GAIN) y 0x1C–0x2F (tablas del tipo de ampli): en modo PRESET cada
+// pisada carga un preset entero y eso cambia esas tablas o la ganancia; en modo LIVE una pisada no las toca.
+const FS_READS = [{ addr: 0x63c, len: 0xa5, keys: { B: 0, A: 0xa4 } }, { addr: 0x10, len: 0x20, keys: { C: 0 }, preset: { gain: 1, from: 0xc, to: 0x20 } }];
 const FS_READS_SAFE = Object.entries(FS_ADDR).map(([k, a]) => ({ addr: a, len: 1, keys: { [k]: 0 } }));
 let fsBigFails = 0;   // si la lectura doble falla varias veces seguidas, se vuelve a leer byte a byte
-export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30, cycleMs: 0, readMs: 0 };
+export const fsWatch = { running: false, polls: 0, fails: 0, last: null, pause: 30, cycleMs: 0, readMs: 0, presetMode: false };
 /** pause: descanso entre vueltas (30 ms en modo portátil; más en modo pedalera, donde solo hace falta ver A+C y las secciones). */
 export function watchFootswitches(on, pause = FS_PAUSE) {
   fsWatch.pause = pause;
@@ -254,12 +256,19 @@ export function watchFootswitches(on, pause = FS_PAUSE) {
 // La pausa corta entre vueltas no cuesta tiempo y evita que la pedalera se cuelgue.
 export const FS_PAUSE = 20;
 let fsGen = 0;
+// Modo PRESET (B+C en la pedalera): cada pisada carga un preset y no se puede saber qué footswitch fue.
+// Esas vueltas no cambian de escena; se avisa una vez para que se pase a LIVE.
+function setPresetMode(on) {
+  if (fsWatch.presetMode === on) return;
+  fsWatch.presetMode = on; emit({ type: 'presetmode', on });
+}
 async function fsLoop(gen) {
-  const last = {};
+  const last = {}; let sig = null, cycle = 0, loadAt = -9;
   while (fsWatch.running && gen === fsGen) {
     if (state.connected) {
       try {
         const c0 = performance.now();
+        const changed = []; let presetLoad = false;
         for (const r of fsBigFails >= 3 ? FS_READS_SAFE : FS_READS) {
           if (!fsWatch.running || gen !== fsGen) break;
           let d;
@@ -267,9 +276,26 @@ async function fsLoop(gen) {
           catch (err) { if (r.len > 1) fsBigFails++; throw err; }
           for (const [k, off] of Object.entries(r.keys)) {
             const v = d[off];
-            if (k in last && v !== last[k]) emit({ type: 'footswitch', fs: k, on: v !== 0 });
+            if (k in last && v !== last[k]) changed.push({ type: 'footswitch', fs: k, on: v !== 0 });
             last[k] = v;
           }
+          if (r.preset) {
+            const now = [d[r.preset.gain], ...d.slice(r.preset.from, r.preset.to)];
+            if (sig) { let n = 0; now.forEach((v, i) => { if (v !== sig[i]) n++; }); if (now[0] !== sig[0] || n >= 4) presetLoad = true; }
+            sig = now;
+          }
+        }
+        // Las tres secciones apagadas a la vez = bypass del preset (repisar el mismo footswitch en modo PRESET).
+        const allOff = changed.length >= 2 && ['A', 'B', 'C'].every((k) => last[k] === 0);
+        cycle++; if (presetLoad) loadAt = cycle;
+        // La pisada puede caer entre las dos lecturas: el preset se ve en una vuelta y la sección en la siguiente.
+        if (cycle - loadAt <= 1 || allOff) {
+          // Una pisada en LIVE nunca cambia ganancia ni tablas; si cambian junto con una sección, es un preset.
+          // Girar GAIN o TYPE también las cambia, pero sin tocar las secciones: eso no dice nada del modo.
+          if (changed.length || allOff) setPresetMode(true);
+        } else {
+          if (changed.length === 1) setPresetMode(false);
+          for (const e of changed) emit(e);
         }
         fsWatch.polls++; fsWatch.last = { ...last };
         fsWatch.readMs = fsWatch.readMs ? fsWatch.readMs * 0.9 + (performance.now() - c0) * 0.1 : performance.now() - c0;

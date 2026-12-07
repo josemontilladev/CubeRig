@@ -29,3 +29,11 @@ contextBridge.exposeInMainWorld('cuberigRemote', {
   onCommand: (fn) => { const h = (_e, c) => fn(c); ipcRenderer.on('remote:cmd', h); return () => ipcRenderer.removeListener('remote:cmd', h); },
   onClients: (fn) => { const h = (_e, n) => fn(n); ipcRenderer.on('remote:clients', h); return () => ipcRenderer.removeListener('remote:clients', h); },
 });
+// Actualizaciones de la app (GitHub Releases).
+contextBridge.exposeInMainWorld('cuberigUpdate', {
+  check: () => ipcRenderer.invoke('update:check'),
+  state: () => ipcRenderer.invoke('update:state'),
+  install: () => ipcRenderer.invoke('update:install'),
+  version: () => ipcRenderer.invoke('app:version'),
+  on: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('update:state', h); return () => ipcRenderer.removeListener('update:state', h); },
+});

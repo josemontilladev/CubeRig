@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const readline = require('readline');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const fs = require('fs');
 const { createRemote } = require('./remote.cjs');
 
 const ALLOWED = new Set(['midi', 'midiSysex', 'media', 'speaker-selection']);
@@ -19,7 +20,8 @@ protocol.registerSchemesAsPrivileged([
 
 // ── Motor de audio nativo (bin/cuberig-engine.exe): se arranca al primer uso ──
 let mainWin = null, engine = null;
-const ENGINE = path.join(__dirname, 'bin', 'cuberig-engine.exe');
+// Instalada, el motor va fuera del paquete (app.asar.unpacked): un .exe no se puede lanzar desde dentro.
+const ENGINE = path.join(__dirname, 'bin', 'cuberig-engine.exe').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 const toWin = (ev) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('engine:event', ev); };
 function ensureEngine() {
   if (engine) return engine;
@@ -55,7 +57,6 @@ ipcMain.handle('remote:rotate', () => getRemote().rotateKey());
 ipcMain.on('remote:state', (_e, st) => { if (remote && st && typeof st === 'object') remote.setState(st); });
 
 // ── Biblioteca: modelos .nam e IR guardados como archivos (las escenas los usan por clave) ──
-const fs = require('fs');
 const crypto = require('crypto');
 const libDir = () => { const d = path.join(app.getPath('userData'), 'library'); fs.mkdirSync(d, { recursive: true }); return d; };
 const libFile = (kind, key) => (/^[a-f0-9]{16,64}$/.test(key) ? path.join(libDir(), key + (kind === 'ir' ? '.ir' : '.nam')) : null);
@@ -160,6 +161,61 @@ ipcMain.on('engine:loadKey', (_e, { kind, slot, key, name, preload }) => {
   });
 });
 
+// ── Actualizaciones (como LivePads): se publican en GitHub Releases; la app busca al abrir
+// y cada 30 min sin molestar, descarga sola y avisa en la cabecera para reiniciar. ──
+const UPD_FEED = 'https://github.com/josemontilladev/CubeRig/releases/latest/download';
+let au = null, upd = { state: 'idle' }, updBusy = null;
+function updLog(msg) {
+  try { const d = path.join(app.getPath('userData'), 'logs'); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'updater.log');
+    try { if (fs.statSync(f).size > 256 * 1024) fs.renameSync(f, f + '.1'); } catch (_) {}
+    fs.appendFileSync(f, `${new Date().toISOString()} ${String(msg).slice(0, 1500)}` + NL); } catch (_) {}
+}
+function setUpd(patch) { upd = { ...patch, current: app.getVersion() }; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('update:state', upd); }
+function getUpdater() {
+  if (au) return au;
+  try { ({ autoUpdater: au } = require('electron-updater')); } catch (_) { return null; }
+  au.autoDownload = false; au.autoInstallOnAppQuit = true; au.disableDifferentialDownload = true; au.disableWebInstaller = true;
+  try { au.setFeedURL({ provider: 'generic', url: UPD_FEED }); } catch (e) { updLog('feed: ' + e.message); }
+  au.logger = { info: updLog, warn: updLog, error: updLog, debug: () => {} };
+  au.on('download-progress', (p) => setUpd({ state: 'downloading', version: upd.version, percent: Math.round(p.percent) }));
+  au.on('update-downloaded', (info) => {
+    let notes = info?.releaseNotes; if (Array.isArray(notes)) notes = notes.map((n) => n?.note || '').join(NL);
+    if (typeof notes === 'string') notes = notes.replace(/<[^>]+>/g, '').trim().slice(0, 600);
+    setUpd({ state: 'ready', version: info?.version, notes: notes || '' });
+  });
+  return au;
+}
+const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('GitHub no respondió a tiempo')), ms))]);
+async function checkUpdates(quiet) {
+  if (!app.isPackaged) return { status: 'dev' };
+  const u = getUpdater(); if (!u) return { status: 'error', message: 'El actualizador no está disponible' };
+  if (upd.state === 'ready' || upd.state === 'downloading') return { status: upd.state, version: upd.version };
+  if (updBusy) return updBusy;
+  if (!quiet) setUpd({ state: 'checking' });
+  updBusy = (async () => {
+    try {
+      const r = await timeout(u.checkForUpdates(), 45000);
+      const v = r?.updateInfo?.version;
+      if (v && r.isUpdateAvailable !== false && v !== app.getVersion()) {
+        setUpd({ state: 'downloading', version: v, percent: 0 });
+        u.downloadUpdate().catch((e) => { updLog('descarga: ' + (e?.stack || e)); setUpd({ state: quiet ? 'idle' : 'error', message: 'No se pudo descargar la actualización' }); });
+        return { status: 'available', version: v };
+      }
+      setUpd({ state: quiet ? 'idle' : 'latest' });
+      return { status: 'latest' };
+    } catch (e) {
+      updLog('búsqueda: ' + (e?.stack || e));
+      setUpd({ state: quiet ? 'idle' : 'error', message: /ENOTFOUND|EAI_AGAIN|ERR_INTERNET|ERR_NAME/.test(String(e?.message)) ? 'Sin conexión a internet' : 'No se pudo comprobar' });
+      return { status: 'error' };
+    } finally { updBusy = null; }
+  })();
+  return updBusy;
+}
+ipcMain.handle('update:check', () => checkUpdates(false));
+ipcMain.handle('update:state', () => upd);
+ipcMain.handle('update:install', () => { if (upd.state === 'ready' && au) { try { au.quitAndInstall(true, true); } catch (e) { updLog('instalar: ' + e.message); } } });
+ipcMain.handle('app:version', () => app.getVersion());
+
 app.on('before-quit', () => { if (engine) { try { engine.stdin.write('{"cmd":"quit"}' + NL); } catch (_) {} setTimeout(() => { try { engine?.kill(); } catch (_) {} }, 800); } });
 
 function createWindow() {
@@ -189,5 +245,8 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED.has(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => ALLOWED.has(perm));
   createWindow();
+  // Primera búsqueda a los 8 s (sin frenar el arranque) y luego cada 30 min, en silencio.
+  setTimeout(() => checkUpdates(true), 8000);
+  setInterval(() => checkUpdates(true), 30 * 60 * 1000);
 });
 app.on('window-all-closed', () => app.quit());

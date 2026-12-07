@@ -757,3 +757,12 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .has-knob > .on { background: transparent !important; box-shadow: none !important; }
 .has-knob > button { position: relative; transition: color .2s; }
 @media (prefers-reduced-motion: reduce) { .cs-pop.in, .menu:not([hidden]) { animation: none; } }
+
+/* Aviso de actualización en la cabecera */
+.btn-update { display: inline-flex; align-items: center; gap: 0; height: 34px; padding: 0 14px 0 12px; border-color: rgba(95, 211, 199, .5); background: rgba(95, 211, 199, .1); color: #9ff0e6; font-size: 13px; animation: pop-in .3s cubic-bezier(.2, .9, .3, 1.15); }
+.btn-update:hover:not(:disabled) { background: rgba(95, 211, 199, .18); border-color: rgba(95, 211, 199, .75); }
+.btn-update .ic { width: 16px; height: 16px; margin-right: 7px; }
+.btn-update.busy { border-color: var(--line2); background: rgba(255, 255, 255, .04); color: var(--dim); opacity: 1; cursor: default; }
+.btn-update[hidden] { display: none; }
+#app-ver { cursor: pointer; }
+#app-ver:hover { color: var(--text); }

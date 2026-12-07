@@ -1,19 +1,82 @@
 {
   "name": "cuberig",
   "productName": "CubeRig",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Editor de la pedalera M-VAVE/Cuvave Cube Baby (por USB-MIDI). Proyecto independiente, no afiliado a M-VAVE ni a UltraRig.",
   "main": "main.cjs",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/proto.test.mjs tests/ir.test.mjs"
+    "test": "node --test tests/proto.test.mjs tests/ir.test.mjs",
+    "build": "electron-builder --win",
+    "release": "electron-builder --win --publish always"
   },
   "devDependencies": {
-    "electron": "45.3.0"
+    "electron": "45.3.0",
+    "electron-builder": "^25.1.8"
   },
   "type": "module",
   "dependencies": {
+    "electron-updater": "^6.8.3",
     "qrcode-generator": "^2.0.4"
+  },
+  "build": {
+    "appId": "com.cuberig.app",
+    "productName": "CubeRig",
+    "copyright": "Copyright © 2026 CubeRig",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "josemontilladev",
+        "repo": "CubeRig",
+        "releaseType": "release"
+      }
+    ],
+    "releaseInfo": {
+      "releaseNotesFile": "NOVEDADES.md"
+    },
+    "asar": true,
+    "compression": "maximum",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "remote.cjs",
+      "src/**/*",
+      "mobile/**/*",
+      "assets/**/*",
+      "bin/cuberig-engine.exe",
+      "package.json",
+      "!**/*.{md,map,log,bak,pdb}",
+      "!**/{test,tests,__tests__}/**"
+    ],
+    "asarUnpack": [
+      "bin/cuberig-engine.exe"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CubeRig",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

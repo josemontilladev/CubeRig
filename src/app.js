@@ -482,3 +482,26 @@ initPedalMonitor();
 connectAndRead();
 // Desplegables con el estilo de la app (en las dos vistas y en los paneles).
 initSelects();
+
+// ── Actualizaciones: aviso discreto en la cabecera cuando hay una versión nueva ──
+(function initUpdates() {
+  const U = window.cuberigUpdate; if (!U) return;
+  const b = $('#btn-update'), ver = $('#app-ver');
+  let st = { state: 'idle' }, manual = false;
+  const paintUpd = (s) => {
+    st = s || st;
+    if (st.state === 'downloading') { b.hidden = false; b.disabled = true; b.className = 'btn btn-update busy'; b.innerHTML = `${icon('download')}<span>Descargando ${st.percent ? st.percent + ' %' : '…'}</span>`; b.title = `Descargando CubeRig ${st.version || ''}`; }
+    else if (st.state === 'ready') { b.hidden = false; b.disabled = false; b.className = 'btn btn-update'; b.innerHTML = `${icon('refresh')}<span>Actualizar a ${st.version}</span>`; b.title = 'Reinicia CubeRig con la versión nueva'; }
+    else b.hidden = true;
+    if (manual && st.state === 'latest') { toast(`Tienes la última versión (${st.current})`); manual = false; }
+    if (manual && st.state === 'error') { toast(st.message || 'No se pudo comprobar', true); manual = false; }
+  };
+  U.on(paintUpd); U.state().then(paintUpd);
+  U.version().then((v) => { ver.textContent = 'v' + v; ver.dataset.tip = `CubeRig ${v} · pulsa para buscar actualizaciones`; });
+  ver.addEventListener('click', () => { manual = true; U.check().then((r) => { if (r?.status === 'dev') { toast('En desarrollo no se buscan actualizaciones'); manual = false; } }); });
+  b.addEventListener('click', async () => {
+    if (st.state !== 'ready') return;
+    const ok = await confirmDialog({ icon: 'refresh', title: `Actualizar a CubeRig ${st.version}`, text: (st.notes ? st.notes + String.fromCharCode(10, 10) : '') + 'CubeRig se cierra, se instala la versión nueva y vuelve a abrirse solo. Tus escenas y tu biblioteca se conservan.', ok: 'Actualizar ahora', cancel: 'Más tarde' });
+    if (ok) U.install();
+  });
+})();

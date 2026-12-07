@@ -43,7 +43,6 @@ const P = {
   wave: '<path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M21 12h0"/>',
   model: '<path d="M4 18.5V8.5l8-4.5 8 4.5v10"/><path d="M4 8.5l8 4.5 8-4.5M12 13v8" opacity=".6"/>',
   in: '<path d="M3 12h11"/><path d="M10 8l4 4-4 4"/><path d="M17.5 4.5v15"/>',
-  comp: '<path d="M4 12h16"/><path d="M12 3.5V9M9.5 6.5 12 9l2.5-2.5"/><path d="M12 20.5V15M9.5 17.5 12 15l2.5 2.5"/>',
   out: '<path d="M6.5 4.5v15"/><path d="M10 12h11"/><path d="M17 8l4 4-4 4"/>',
 };
 /** SVG de un icono. `cls` se añade a la clase «ic». */

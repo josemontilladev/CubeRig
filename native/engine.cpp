@@ -230,10 +230,6 @@ struct Params {
   std::atomic<bool> delayOn{false}, reverbOn{false};
   std::atomic<float> delayMs{380}, delayFb{30}, delayMix{25}, delayTone{4.5f}, delayMod{20};
   std::atomic<float> reverbDecay{2.5f}, reverbMix{25}, reverbPre{20}, reverbTone{6};
-  // Compresor (después de la puerta, antes de los pedales) y cortes de graves y agudos del final.
-  std::atomic<bool> compOn{false};
-  std::atomic<float> compSustain{40}, compAttack{10}, compLevel{0}, compBlend{70};
-  std::atomic<float> lowCut{70}, highCut{9500};
 };
 
 // Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
@@ -274,8 +270,6 @@ struct Engine {
   float fadeG = 1;
   std::vector<double> bufA, bufB;
   TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0;
-  float cEnv = -120, cGr = 1, sComp = 0;   // compresor: detector (dB), ganancia y fundido de encendido
-  std::atomic<float> compGrDb{0};
   std::vector<float> mono;
 
   // Medidores.
@@ -294,9 +288,8 @@ struct Engine {
 static void rebuildEq() {
   Biquad lc, hc, b, m, t, pr;
   bool cabOn = E.p.cabOn.load() && E.cab.load() != nullptr;
-  (void)cabOn;
-  lc.set("hp", std::clamp(E.p.lowCut.load(), 20.0f, 400.0f), 0.707, 0);
-  hc.set("lp", std::clamp(E.p.highCut.load(), 2000.0f, 20000.0f), 0.707, 0);
+  lc.set("hp", cabOn ? 70 : 20, 0.707, 0);
+  hc.set("lp", cabOn ? 9500 : 20000, 0.707, 0);
   b.set("ls", 120, 0.707, E.p.bass.load());
   m.set("peak", 750, 0.8, E.p.mid.load());
   t.set("hs", 3200, 0.707, E.p.treble.load());
@@ -419,35 +412,6 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     E.bufA[i] = x * E.gGain;
   }
   E.gateOpenFlag = E.gGain > 0.5f;
-
-  // 1b) compresor de estudio: detector de pico en dB, rodilla suave, 4:1, ganancia automática y mezcla en
-  //     paralelo (la parte seca conserva el ataque de la púa). Se funde al encender y apagar.
-  {
-    const bool cOn = E.p.compOn.load();
-    const float sus = std::clamp(E.p.compSustain.load(), 0.0f, 100.0f) * 0.01f;
-    const float th = -12.0f - sus * 30.0f, ratio = 4.0f, knee = 8.0f;
-    const float atk = 1 - std::exp(-1.0f / (std::clamp(E.p.compAttack.load(), 0.5f, 80.0f) * 0.001f * (float)SR));
-    const float rel = 1 - std::exp(-1.0f / (0.18f * (float)SR));
-    const float makeup = dbToLin(-th * (1 - 1 / ratio) * 0.45f + E.p.compLevel.load());
-    const float blend = std::clamp(E.p.compBlend.load(), 0.0f, 100.0f) * 0.01f;
-    const float onT = cOn ? 1.0f : 0.0f;
-    float grMax = 0;
-    if (cOn || E.sComp > 1e-4f) for (int i = 0; i < n; i++) {
-      E.sComp += (onT - E.sComp) * sm;
-      const float x = (float)E.bufA[i];
-      const float lv = 20.0f * std::log10(std::fabs(x) + 1e-9f);
-      E.cEnv += (lv - E.cEnv) * (lv > E.cEnv ? atk : rel);
-      const float over = E.cEnv - th;
-      float grDb = 0;
-      if (over > knee / 2) grDb = over * (1 / ratio - 1);
-      else if (over > -knee / 2) { const float t = over + knee / 2; grDb = (1 / ratio - 1) * t * t / (2 * knee); }
-      if (-grDb > grMax) grMax = -grDb;
-      const float wet = x * dbToLin(grDb) * makeup;
-      const float y = x * (1 - blend) + wet * blend;
-      E.bufA[i] = x + (y - x) * E.sComp;
-    }
-    E.compGrDb = cOn ? grMax : 0.0f;
-  }
   if (tun) gTunW.store(tw, std::memory_order_release);
 
   // 2) bloques en el orden elegido: pedal NAM, amp NAM, gabinete (con sus filtros) y EQ
@@ -852,8 +816,6 @@ static void setParams(const json& c) {
   f("bass", E.p.bass); f("mid", E.p.mid); f("treble", E.p.treble); f("presence", E.p.presence);
   b("delayOn", E.p.delayOn); b("reverbOn", E.p.reverbOn);
   f("delayMs", E.p.delayMs); f("delayFb", E.p.delayFb); f("delayMix", E.p.delayMix); f("delayTone", E.p.delayTone); f("delayMod", E.p.delayMod);
-  b("compOn", E.p.compOn); f("compSustain", E.p.compSustain); f("compAttack", E.p.compAttack); f("compLevel", E.p.compLevel); f("compBlend", E.p.compBlend);
-  f("lowCut", E.p.lowCut); f("highCut", E.p.highCut);
   f("reverbDecay", E.p.reverbDecay); f("reverbMix", E.p.reverbMix); f("reverbPre", E.p.reverbPre); f("reverbTone", E.p.reverbTone);
   uint32_t o;
   if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }
@@ -919,7 +881,7 @@ static void render(const json& c) {
   if (!readWav(c.value("in", ""), in, rate, err)) { send({{"ev", "render"}, {"ok", false}, {"message", err}}); return; }
   if (rate != 48000) { send({{"ev", "render"}, {"ok", false}, {"message", "El WAV de entrada tiene que ser de 48 kHz"}}); return; }
   // Estado limpio, como al arrancar el audio.
-  E.gEnv = 0; E.gGain = 1; E.gOpen = true; E.gHold = 0; E.sIn = dbToLin(E.p.inputDb.load()); E.sVol = dbToLin(E.p.volumeDb.load() + E.p.masterDb.load()); E.limGain = 1; E.cEnv = -120; E.sComp = E.p.compOn.load() ? 1.0f : 0.0f;
+  E.gEnv = 0; E.gGain = 1; E.gOpen = true; E.gHold = 0; E.sIn = dbToLin(E.p.inputDb.load()); E.sVol = dbToLin(E.p.volumeDb.load() + E.p.masterDb.load()); E.limGain = 1;
   E.sCab = (E.cab.load() && E.p.cabOn.load()) ? 1.0f : 0.0f;
   resetModels(128);
   std::vector<float> out(in.size() * 2);
@@ -1002,7 +964,7 @@ static void meterThread() {
     if (gTuner.load()) { float cl = 0, lv = -120; const float hz = tunerPitch(cl, lv); send({{"ev", "tuner"}, {"hz", hz}, {"clarity", cl}, {"db", lv}}); }
     float pi = E.peakIn.exchange(0), po = E.peakOut.exchange(0);
     auto dbv = [](float v) { return v > 1e-6f ? 20 * std::log10(v) : -120.0f; };
-    send({{"ev", "meter"}, {"in", dbv(pi)}, {"out", dbv(po)}, {"gate", E.gateOpenFlag.load()}, {"comp", E.compGrDb.load()}, {"cpu", E.cpu.load()}});
+    send({{"ev", "meter"}, {"in", dbv(pi)}, {"out", dbv(po)}, {"gate", E.gateOpenFlag.load()}, {"cpu", E.cpu.load()}});
     E.cpu = E.cpu.load() * 0.9f;
   }
 }

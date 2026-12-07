@@ -293,8 +293,8 @@ E?.on((ev) => {
     if (!ld('cuberig.worship.lt2', false)) addWorshipBank(true).then((ok) => { if (ok) { sv('cuberig.worship.lt', true); sv('cuberig.worship.lt2', true); } });
   }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
-  else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
-  else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); paintTunerValue(); }
+  else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
+  else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); }
   else if (ev.ev === 'tuner') onTuner(ev);
   else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); if (NOISE.on) NOISE.pk = Math.max(NOISE.pk, ev.in); }
   else if (ev.ev === 'nam' || ev.ev === 'ir') {
@@ -1138,8 +1138,8 @@ function initScenes() {
     if (e.type === 'presetmode') {
       paintFsMode();
       if (S.mode === 'laptop') paintScenes();
-      if (e.on && S.mode === 'laptop') toast('La pedalera está en modo PRESET: así no se sabe qué footswitch pisas. Pisa B y C a la vez para pasar a LIVE.', true);
-      else if (!e.on && S.mode === 'laptop') toast('Pedalera en modo LIVE: los footswitches ya eligen escena');
+      if (e.on && S.mode === 'laptop') toast('Pedalera en PRESET: A, B y C cambian las escenas del banco');
+      else if (!e.on && S.mode === 'laptop') toast('Pedalera en LIVE: A, B y C eligen escena, pero también encienden secciones de la pedalera. Para el portátil es mejor PRESET (B+C).');
       else if (S.mode !== 'laptop') toast(e.on ? 'Pedalera en modo PRESET: A, B y C cargan tus presets' : 'Pedalera en modo LIVE: A, B y C encienden y apagan efectos');
     }
   });
@@ -1207,6 +1207,8 @@ function tripleB(pedalNote) {
 const pdbl = { at: 0, n: 0, key: null };
 function onPresetFs(e) {
   const now = performance.now();
+  // Pedalera en PRESET con los presets limpios: cargar el preset A, B o C cambia a esa escena del banco.
+  if (S.mode === 'laptop' && e.kind === 'load' && e.preset != null && e.preset >= 0 && e.preset < SCENE_N) setScene(bankOf(S.sc.active) * SCENE_N + e.preset, 'footswitch');
   if (e.preset != null && e.preset !== 1) { pdbl.n = 0; return; }
   const key = e.preset ?? e.sig;
   // Cada pisada se avisa cuando se asienta (una vuelta más): se deja algo más de margen que en LIVE.
@@ -1222,7 +1224,7 @@ const fsHist = [];   // escena de antes de cada pisada reciente (para deshacer u
 function fsModeInfo() {
   const known = dev.fsWatch.modeKnown, pm = dev.fsWatch.presetMode, laptop = S.mode === 'laptop';
   if (!known) return { cls: 'unknown', tag: 'LIVE o PRESET', txt: 'Pisa un footswitch para detectarlo' };
-  if (laptop) return pm ? { cls: 'is-preset warn', tag: 'PRESET', txt: 'Los pies no cambian de escena: pisa B+C para pasar a LIVE' } : { cls: 'is-live', tag: 'LIVE', txt: 'Pies: escenas y bancos' };
+  if (laptop) return pm ? { cls: 'is-preset', tag: 'PRESET', txt: 'Pies: escenas A, B y C' } : { cls: 'is-live', tag: 'LIVE', txt: 'Pies: escenas y bancos' };
   return pm ? { cls: 'is-preset', tag: 'PRESET', txt: 'Pies: cambian de preset (A, B, C)' } : { cls: 'is-live', tag: 'LIVE', txt: 'Pies: encienden y apagan efectos' };
 }
 export function paintFsMode() {
@@ -1245,7 +1247,7 @@ function paintFsHelp() {
   h.innerHTML = `<p class="fh-intro">La pedalera tiene dos modos propios: <b>LIVE</b> y <b>PRESET</b>. Se cambia entre ellos pisando <kbd>B</kbd>+<kbd>C</kbd> a la vez. Lo que hacen los pies depende de ese modo y del modo de CubeRig (arriba a la izquierda). <b>3× B</b> cambia siempre entre Pedalera y Portátil.</p>
     <div class="fh-grid">
       <section class="fh-card${here(true, false)}"><h4>Portátil · pedalera en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Elige la escena del banco')}${row('2× igual', 'Pasa al banco siguiente')}${row('3× A', 'Abre o cierra el afinador')}${row('3× B', 'Pasa a modo Pedalera')}</ul></section>
-      <section class="fh-card${here(true, true)}"><h4>Portátil · pedalera en <b class="t-preset">PRESET</b></h4><ul>${row('B+C', 'Pasa la pedalera a LIVE (hace falta para las escenas)')}${row('3× B', 'Pasa a modo Pedalera')}</ul><p class="fh-note">En PRESET los pies no eligen escenas.</p></section>
+      <section class="fh-card${here(true, true)}"><h4>Portátil · pedalera en <b class="t-preset">PRESET</b></h4><ul>${row('A · B · C', 'Cambian la escena del banco')}${row('B+C', 'Pasa la pedalera a LIVE')}${row('3× B', 'Pasa a modo Pedalera')}</ul><p class="fh-note">Con los presets limpios guardados la pedalera no mete su sonido: es el modo recomendado para el portátil.</p></section>
       <section class="fh-card${here(false, false)}"><h4>Pedalera · en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Encienden y apagan los efectos de la cadena')}${row('3× B', 'Pasa a modo Portátil')}${row('B+C', 'Pasa a PRESET para cambiar de preset')}</ul></section>
       <section class="fh-card${here(false, true)}"><h4>Pedalera · en <b class="t-preset">PRESET</b></h4><ul>${row('A B C', 'Cargan tus presets A, B y C')}${row('3× B', 'Pasa a modo Portátil')}${row('B+C', 'Vuelve a LIVE (para encender y apagar efectos)')}</ul></section>
     </div>`;

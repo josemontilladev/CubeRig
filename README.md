@@ -20,7 +20,7 @@ La pedalera tiene dos modos propios, LIVE y PRESET, y se cambia entre ellos pisa
 | CubeRig | Pedalera | A, B, C | Otros gestos |
 |---|---|---|---|
 | Portátil | LIVE | Escena del banco · repetir la escena activa pasa al banco siguiente | 3× A afinador · 3× B modo Pedalera |
-| Portátil | PRESET | No eligen escenas | B+C vuelve a LIVE · 3× B modo Pedalera |
+| Portátil | PRESET | Escena del banco (con los presets limpios la pedalera no mete su sonido) | B+C a LIVE · 3× B modo Pedalera |
 | Pedalera | LIVE | Encienden y apagan las secciones | 3× B modo Portátil · B+C a PRESET |
 | Pedalera | PRESET | Cargan los presets A, B y C | 3× B modo Portátil · B+C a LIVE |
 

@@ -5,7 +5,7 @@
 // grabado en su memoria. Sin pedal funciona en modo demo.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, WORSHIP, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
+import { PARAMS, EFFECTS, AMP_MODELS, CABS, FACTORY, WORSHIP, NEUTRAL, isNeutral, decodePreset, encodePreset, clampParam, PRESET_COUNT, modLabel } from './model.js';
 import * as dev from './device.js';
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, CAT, VIEW, setView } from './gear.js';
@@ -356,7 +356,7 @@ async function connectAndRead() {
     if (!ld('cuberig.worship.pd', false)) { sv('cuberig.worship.pd', true); loadWorship(); } else
       toast('Pedalera conectada: presets leídos');
     // En modo portátil no se leen las IR de la pedalera (≈50 s de tráfico que retrasaría los footswitches); se leen al pasar a modo pedalera.
-    if (!document.body.classList.contains('mode-laptop')) readCabs();
+    if (!document.body.classList.contains('mode-laptop')) readCabs(); else offerNeutral();
   } catch (err) { toast(err.message, true); }
   finally { $('#btn-connect').disabled = false; paintStatus(); }
 }
@@ -393,9 +393,10 @@ function paintIrStat() {
 }
 function paintCabProgress() { paintIrStat(); const nt = document.querySelector('.irsave .note'); if (nt && S.cabLoading != null && /Leyendo/.test(nt.textContent)) nt.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; const ph = document.querySelector('.irph'); if (ph && S.cabLoading != null && /Leyendo/.test(ph.textContent)) ph.textContent = 'Leyendo las IR de la pedalera… ' + Math.round(S.cabLoading * 100) + ' %'; }
 $('#btn-connect').addEventListener('click', connectAndRead);
-$('#btn-save').addEventListener('click', async () => {
-  if (!dev.state.connected) return;
+async function savePresets() {
+  if (!dev.state.connected) return false;
   $('#btn-save').disabled = true;
+  let ok = false;
   try {
     await dev.saveAll(S.presets.map(encodePreset));
     const back = await dev.readPresets();
@@ -404,7 +405,23 @@ $('#btn-save').addEventListener('click', async () => {
     toast(ok ? 'Guardado en la pedalera' : 'Guardado, pero la pedalera devolvió valores distintos: revísalo', !ok);
   } catch (err) { toast('No se pudo guardar: ' + err.message, true); }
   paintDirty();
-});
+  return ok;
+}
+$('#btn-save').addEventListener('click', savePresets);
+// Modo Portátil: la pedalera tiene que dejar pasar la guitarra limpia (si no, el PC recibe su ampli y su ruido).
+let neutralAsked = false;
+async function offerNeutral() {
+  if (neutralAsked || !presetsRead || !dev.state.connected || !document.body.classList.contains('mode-laptop')) return;
+  if (S.saved.every(isNeutral)) return;
+  neutralAsked = true;
+  const ok = await confirmDialog({ icon: 'save', title: 'Dejar la pedalera limpia para el portátil', text: 'Ahora la Cube Baby le pasa al portátil su propio sonido (ampli, gabinete, efectos y su ruido) y CubeRig lo procesa encima. CubeRig guarda en la pedalera 3 presets limpios, con todo apagado, para que solo suene el portátil. Usa la pedalera en PRESET: A, B y C cambian las escenas. Tus presets actuales quedan respaldados y vuelves a ellos con «Presets Worship» o «Presets de fábrica».', ok: 'Guardar presets limpios', cancel: 'Ahora no' });
+  if (!ok) return;
+  S.presets = NEUTRAL.map(decodePreset);
+  S.presets.forEach((p, i) => { for (const k of Object.keys(PARAMS)) dev.setLive(i, k, p[k]); });
+  S.names = ['Portátil A', 'Portátil B', 'Portátil C']; sv('cuberig.names', S.names);
+  renderAll();
+  if (await savePresets()) toast('Pedalera limpia: ponla en PRESET (B+C) y A, B y C cambian las escenas');
+}
 $('#btn-revert').addEventListener('click', () => {
   // Vuelve a lo guardado y lo manda en vivo a la pedalera (solo lo que cambió).
   S.presets.forEach((p, i) => { for (const k of Object.keys(PARAMS)) if (p[k] !== S.saved[i][k]) dev.setLive(i, k, S.saved[i][k]); });
@@ -487,7 +504,7 @@ window.addEventListener('cuberig:lib', (e) => {
     if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(key, true); }
   }, 350);
 });
-window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
+window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'laptop') offerNeutral(); if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };
 dev.onDevice((e) => {

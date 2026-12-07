@@ -443,10 +443,11 @@ window.addEventListener('cuberig:lib', async (e) => {
   if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(e.detail.key); }
 });
 window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
-// En modo pedalera, al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
+// Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };
 dev.onDevice((e) => {
-  if (e.type !== 'footswitch' || document.body.classList.contains('mode-laptop') || e.combo === 'pedal') return;
+  // Siempre, en los dos modos: la pedalera enciende o apaga la sección aunque CubeRig esté en modo portátil.
+  if (e.type !== 'footswitch') return;
   P()[FS_SW[e.fs]] = e.on ? 1 : 0;
   paintChain(); paintDirty(); if (EFFECTS.find((f) => f.id === S.sel)?.sw === FS_SW[e.fs]) renderDetail();
 });

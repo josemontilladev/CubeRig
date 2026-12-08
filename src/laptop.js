@@ -232,11 +232,44 @@ const WORSHIP = [
       delayOn: true, delayMs: 450, delayFb: 18, delayMix: 12, delayTone: 4.5, delayMod: 15, delayRate: 0.5, delayLowCut: 300, delayDuck: 40, delaySub: 0.75,
       reverbOn: true, reverbDecay: 2.2, reverbMix: 16, reverbPre: 15, reverbTone: 6, reverbLowCut: 350, reverbDuck: 20 } },
 ];
+// Bancos de sonido: cada uno con un limpio, un lead con ambiente y un crunch, afinados con el analizador
+// (graves contenidos, brillo en 2–4 kHz y volúmenes igualados: el lead sale unos 2,5 dB por encima).
+const SOUND_BANKS = [
+  { id: 'worship', title: 'Worship', desc: 'Twin y JCM900', scenes: WORSHIP },
+  { id: 'ac30', title: 'AC30 brillante', desc: 'chime británico', scenes: [
+    { name: 'AC30 clean', amp: ['ac30 · brillante'], pedal: null, cab: ['ac30 2x12'], p: { ...WORSHIP[0].p, treble: -1, presence: 2, air: 3, highMid: 0, volume: -7.5, lowMid: -3 } },
+    { name: 'AC30 lead', amp: ['ac30 · top boost'], pedal: ['klon + bb · poco gain'], cab: ['ac30 2x12 · b'], p: { ...WORSHIP[1].p, presence: 6, treble: 2, air: 5, highMid: 1, lowMid: -2, volume: -8.3 } },
+    { name: 'AC30 crunch', amp: ['ac30 · empujado'], pedal: ['ts mini · boost brillante'], cab: ['dc30 2x12'], p: { ...WORSHIP[2].p, volume: -4 } },
+  ] },
+  { id: 'markv', title: 'Mark V', desc: 'limpio de estudio', scenes: [
+    { name: 'Mark V clean', amp: ['mark v · clean'], pedal: null, cab: ['mesa · c414'], p: { ...WORSHIP[0].p, treble: -7, presence: -6, highMid: -3, air: -2, bass: 2, lowCut: 80, volume: -1.8, lowMid: -4 } },
+    { name: 'Mark V lead', amp: ['mark v · edge al romper'], pedal: ['ep boost'], cab: ['cali 90s · v30'], p: { ...WORSHIP[1].p, bass: 6, lowMid: 4, lowCut: 80, volume: -6.5 } },
+    { name: 'Mark V crunch', amp: ['mark v · crunch al romper'], pedal: ['ts mini · boost'], cab: ['os 4x12 · 57'], p: { ...WORSHIP[2].p, bass: 5, lowMid: 4, lowCut: 80, volume: -7 } },
+  ] },
+  { id: 'moderno', title: 'Moderno', desc: 'Shirley y King Kong', scenes: [
+    { name: 'Moderno clean', amp: ['king kong · canal 1 (60s)'], pedal: null, cab: ['212 bognar'], p: { ...WORSHIP[0].p, lowMid: -5, air: 3, presence: 1, volume: -11.3 } },
+    { name: 'Moderno lead', amp: ['dirty shirley mini · klon'], pedal: ['ep boost · brillante'], cab: ['friedman 4x12'], p: { ...WORSHIP[1].p, mid: 2, presence: 6, treble: 2, highMid: 3, volume: -9 } },
+    { name: 'Moderno crunch', amp: ['dirty shirley · crunch tight'], pedal: ['precision drive'], cab: ['friedman 4x12'], p: { ...WORSHIP[2].p, bass: -1, lowCut: 110, presence: 3, volume: -5 } },
+  ] },
+  { id: 'boutique', title: 'Boutique', desc: 'Magnatone y MIG50', scenes: [
+    { name: 'Boutique clean', amp: ['magnatone 59 · canal 1 brillante'], pedal: null, cab: ['dc30 negro 2x12'], p: { ...WORSHIP[0].p, treble: -1, presence: 1, air: 3, volume: -11.4 } },
+    { name: 'Boutique lead', amp: ['mig50 + sparkle drive'], pedal: ['ep boost'], cab: ['matchless 4x12'], p: { ...WORSHIP[1].p, bass: -1, lowCut: 110, presence: 4, highMid: 3, volume: -6 } },
+    { name: 'Boutique crunch', amp: ['badlander · crunch'], pedal: ['plumes · modo 1'], cab: ['mesa ex 4x12'], p: { ...WORSHIP[2].p, presence: 6, highMid: 3, treble: 4, volume: -9.2 } },
+  ] },
+];
 const CAB_PICK = ['dauntless', '2x12', '1x12', 'v30', 'greenback', 'blue'];
-async function addWorshipBank(auto = false) {
+// Crea (o renueva, si ya existe con los mismos nombres) un banco de sonido con lo que haya en la biblioteca.
+// quiet: sin avisos (para la creación automática, que da un solo aviso al final).
+async function addSoundBank(def, { auto = false, quiet = false, lib = null } = {}) {
   if (!E?.libList) return false;
-  const lib = await E.libList();
-  const find = (kind, words) => { if (!words) return null; for (const w of words) { const x = lib.find((it) => it.kind === kind && it.name.toLowerCase().includes(w)); if (x) return x; } return null; };
+  lib = lib || await E.libList();
+  const say = (t, bad) => { if (!quiet) toast(t, bad); };
+  const find = (kind, words) => {
+    if (!words) return null;
+    for (const w of words) { const x = lib.find((it) => it.kind === kind && it.name.toLowerCase() === w); if (x) return x; }
+    for (const w of words) { const x = lib.find((it) => it.kind === kind && it.name.toLowerCase().includes(w)); if (x) return x; }
+    return null;
+  };
   const nam = async (it) => { if (!it) return null; const text = await E.libGet('nam', it.key); const meta = text && namMeta(text); return meta ? { name: it.name, meta, key: it.key } : null; };
   const ir = async (words) => {
     const it = find('ir', words) || find('ir', CAB_PICK) || lib.find((x) => x.kind === 'ir'); if (!it) return null;
@@ -244,26 +277,50 @@ async function addWorshipBank(auto = false) {
     const smp = base64ToFloats(b64); irSamples.set(it.key, smp); return { name: it.name, ms: smp.length / 48, key: it.key };
   };
   const scenes = [];
-  for (const w of WORSHIP) {
-    const amp = await nam(find('nam', w.amp) || find('nam', WORSHIP[0].amp));
-    if (!amp) { if (!auto) toast('Para el banco Worship hace falta al menos un ampli NAM en la biblioteca', true); return false; }
+  for (const w of def.scenes) {
+    const amp = await nam(find('nam', w.amp) || find('nam', def.scenes[0].amp) || find('nam', WORSHIP[0].amp));
+    if (!amp) { if (!auto) say(`Para el banco ${def.title} hace falta al menos un ampli NAM en la biblioteca`, true); return false; }
     const pedal = await nam(find('nam', w.pedal)), cab = await ir(w.cab);
     scenes.push({ name: w.name, p: { ...DEF_P, ...w.p, pedalOn: !!pedal, cabOn: !!cab }, order: [...MOVABLE], amp, pedal, pedal2: null, pedal3: null, cab });
   }
-  // Si solo hay un banco y está vacío (sin modelos), el Worship ocupa su lugar; si no, va en un banco nuevo.
-  const names = WORSHIP.map((w) => w.name);
+  const names = def.scenes.map((w) => w.name);
   let at = -1;
   for (let b = 0; b < banks(); b++) if (names.every((n, j) => S.sc.list[b * SCENE_N + j]?.name === n)) { at = b * SCENE_N; break; }
-  if (auto && at >= 0) { scenes.forEach((x, j) => { const old = S.sc.list[at + j].p; x.p.gate = old.gate; x.p.gateOn = old.gateOn; }); S.sc.list.splice(at, SCENE_N, ...scenes); S.sc.active = -1; setScene(at, 'bank'); pushAll(); prune(); noteLibrary(); toast(`Banco Worship ${bankOf(at) + 1} renovado: más brillo y claridad, volúmenes igualados`); return true; }
-  const empty = banks() === 1 && S.sc.list.every((x) => !NAM_SLOTS.some((k) => x[k]?.key) && !x.cab?.key);
-  if (!empty && banks() >= MAX_BANKS) { toast(`Como mucho ${MAX_BANKS} bancos`, true); return false; }
-  at = empty ? 0 : S.sc.list.length;
-  S.sc.list.splice(at, empty ? SCENE_N : 0, ...scenes);
+  // Si ya existe: la creación automática lo renueva (conservando la puerta medida); a mano se va a él.
+  if (at >= 0) {
+    if (!auto) { setScene(at, 'bank'); say(`El banco ${def.title} ya está en el banco ${bankOf(at) + 1}`); return true; }
+    scenes.forEach((x, j) => { const old = S.sc.list[at + j].p; x.p.gate = old.gate; x.p.gateOn = old.gateOn; });
+    S.sc.list.splice(at, SCENE_N, ...scenes);
+  } else {
+    // Si solo hay un banco y está vacío (sin modelos), ocupa su lugar; si no, va en un banco nuevo.
+    const empty = banks() === 1 && S.sc.list.every((x) => !NAM_SLOTS.some((k) => x[k]?.key) && !x.cab?.key);
+    if (!empty && banks() >= MAX_BANKS) { say(`Como mucho ${MAX_BANKS} bancos`, true); return false; }
+    // La puerta medida con «Medir ruido» se mantiene en el banco nuevo.
+    const g = S.sc.list[0]?.p; if (g && !empty) scenes.forEach((x) => { x.p.gate = g.gate; x.p.gateOn = g.gateOn; });
+    at = empty ? 0 : S.sc.list.length;
+    S.sc.list.splice(at, empty ? SCENE_N : 0, ...scenes);
+  }
   S.sc.active = -1;
   setScene(at, 'bank');
   pushAll(); prune(); noteLibrary();
-  toast(`Banco ${bankOf(at) + 1}: Worship · A clean con ambiente · B lead · C overdrive`);
+  say(`Banco ${bankOf(at) + 1}: ${def.title} · A ${names[0]} · B ${names[1]} · C ${names[2]}`);
   return true;
+}
+const addWorshipBank = (auto = false) => addSoundBank(SOUND_BANKS[0], { auto });
+// Una sola vez: añade los bancos de sonido que falten (el Worship se renueva si cambió su afinación).
+async function autoSoundBanks() {
+  if (!E?.libList) return;
+  const lib = await E.libList(); let n = 0;
+  if (!ld('cuberig.worship.lt3', false) && await addSoundBank(SOUND_BANKS[0], { auto: true, quiet: true, lib })) { sv('cuberig.worship.lt3', true); n++; }
+  if (!ld('cuberig.banks.v1', false)) {
+    const keep = S.sc.active;
+    for (const d of SOUND_BANKS.slice(1)) {
+      if (await addSoundBank(d, { auto: true, quiet: true, lib })) n++;
+    }
+    sv('cuberig.banks.v1', true);
+    if (keep >= 0 && keep < S.sc.list.length) setScene(keep, 'bank');
+  }
+  if (n) toast(`${n} bancos de sonido listos: ${SOUND_BANKS.map((d) => d.title).join(', ')}. Cámbialos con el selector de bancos.`);
 }
 // «Medir ruido»: 2,5 s sin tocar; el umbral queda 8 dB por encima del ruido (tras la ganancia de entrada).
 const NOISE = { on: false, pk: -120 };
@@ -306,8 +363,7 @@ function copyScene(from, to) {
 E?.on((ev) => {
   if (ev.ev === 'ready') {
     send({ cmd: 'devices' }); pushAll();
-    // Una sola vez: crea el banco Worship con lo que haya en la biblioteca.
-    if (!ld('cuberig.worship.lt3', false)) addWorshipBank(true).then((ok) => { if (ok) { sv('cuberig.worship.lt', true); sv('cuberig.worship.lt2', true); sv('cuberig.worship.lt3', true); } });
+    autoSoundBanks();
   }
   else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
@@ -1101,7 +1157,7 @@ function paintScenes() {
   // Qué hacen los pies ahora: lo dice el indicador de arriba (paintFsMode), en los dos modos.
   a.innerHTML = `<div class="bank-nav" role="group" aria-label="Banco"><button type="button" data-bank="-1" aria-label="Banco anterior"${nb > 1 ? '' : ' disabled'}>${icon('chevL')}</button><span>Banco <b>${b + 1}</b> de ${nb}</span><button type="button" data-bank="1" aria-label="Banco siguiente"${nb > 1 ? '' : ' disabled'}>${icon('chevR')}</button></div>
     <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon" data-act="copy" aria-haspopup="true" title="Bancos y copias de escenas" aria-label="Bancos y copias">${icon('bank')}</button>
-    <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button><button type="button" data-bankop="worship">${icon('star')}<span>Añadir banco Worship</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
+    <div class="menu menu-icons" hidden><button type="button" data-bankop="add">${icon('plus')}<span>Añadir banco</span></button>${nb > 1 ? `<button type="button" class="danger" data-bankop="del">${icon('trash')}<span>Quitar el banco ${b + 1}</span></button>` : ''}<hr><p class="menu-label">Añadir banco de sonido</p>${SOUND_BANKS.map((d) => `<button type="button" data-bankop="${d.id}" title="Limpio, lead con ambiente y crunch · ${d.desc}">${icon('star')}<span>${d.title}</span><small>${d.desc}</small></button>`).join('')}${others ? `<hr><p class="menu-label">Copiar esta escena en</p><div class="menu-scroll">${others}</div>` : ''}</div></div>`;
 }
 let lastBank = null;
 // Aviso grande al cambiar de escena (sobre todo con el pie: se ve desde lejos).
@@ -1141,7 +1197,7 @@ function initScenes() {
     const nav = e.target.closest('[data-bank]'); if (nav) { goBank(+nav.dataset.bank); return; }
     if (e.target.closest('[data-act="copy"]')) { m.hidden = !m.hidden; return; }
     const c = e.target.closest('[data-copy]'); if (c) { m.hidden = true; copyScene(S.sc.active, +c.dataset.copy); }
-    const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else if (o.dataset.bankop === 'worship') addWorshipBank(); else removeBank(); }
+    const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else if (o.dataset.bankop === 'del') removeBank(); else { const d = SOUND_BANKS.find((x) => x.id === o.dataset.bankop); if (d) addSoundBank(d); }  }
   });
   // Cualquier menú abierto se cierra al tocar fuera de él o con Escape.
   const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });

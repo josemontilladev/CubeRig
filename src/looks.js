@@ -71,7 +71,7 @@ export function shortName(entry) {
   let t = String(entry.name || '');
   const author = String(entry.meta?.author || '').trim();
   if (author && t.toLowerCase().startsWith(author.toLowerCase())) t = t.slice(author.length);
-  else t = t.replace(/^[A-Z][a-zà-ü]+ [A-Z]\.?\s+/, '');                 // «Phillipe P », «Tim R »
+  else t = t.replace(/^[A-Z][a-zà-ü]+ [A-Z]\.?\s+(?!·)/, '');            // «Phillipe P », «Tim R » (no «Mark V · …»)
   t = t.split(/[\s_-]ESR|ESR[\s_\d]/i)[0];                               // «-ESR0,001…»
   t = t.split(/\s\S*@/)[0];                                              // «Tone@5_Level@5…»
   t = t.replace(/[\s_-](feather|lite|nano|standard|complex)\b.*$/i, ''); // tamaño del modelo NAM

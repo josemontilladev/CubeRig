@@ -1,3 +1,7 @@
+- Cuatro bancos de sonido nuevos en el modo portátil, además del Worship: AC30 brillante, Mark V, Moderno (Dirty Shirley y King Kong) y Boutique (Magnatone, MIG50 y Badlander). Cada uno trae un limpio, un lead con ambiente y un crunch, afinados con graves contenidos, brillo y volúmenes igualados. Se crean solos la primera vez y se pueden volver a añadir desde el menú de bancos.
+- Biblioteca mucho más grande: 98 modelos NAM (Mark V, AC30, Badlander, Magnatone, JCM, Dirty Shirley, King Kong y muchos pedales de overdrive y boost) y 53 gabinetes (Super Reverb, Blues Deville, Friedman, Matchless, Bogner, Mesa y más).
+- El menú de bancos ya no se sale de la ventana en pantallas pequeñas.
+- El Mark V ya muestra su nombre completo.
 - Sonido más brillante y claro: el banco Worship se renueva con amplis y gabinetes más abiertos (Twin Reverb, Magnatone y JCM900), menos graves de barro, más ataque y aire, y volúmenes igualados. Conserva la puerta que mediste.
 - Todos los bloques con sus parámetros:
   - pedales con Drive y Tono;

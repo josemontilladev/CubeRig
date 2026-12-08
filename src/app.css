@@ -964,3 +964,6 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
   #lt-detail .lt-model-side .knob span { font-size: 11px; }
   #lt-detail .look-row { display: none; }
 }
+/* Menú de bancos: con los bancos de sonido y la lista de copias puede ser alto; nunca se sale de la ventana. */
+#lt-scene-actions .menu { max-height: calc(100vh - 140px); overflow-y: auto; overscroll-behavior: contain; }
+#lt-scene-actions .menu .menu-scroll { max-height: none; overflow: visible; }

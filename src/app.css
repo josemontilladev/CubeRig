@@ -948,3 +948,19 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .fx-out { cursor: pointer; border-radius: 12px; }
 .fx-out.sel b, .fx-out:hover b { color: var(--text); }
 .fx-out.sel .lt-meter-bar { box-shadow: inset 0 0 0 1px var(--line2), 0 0 0 2px rgba(255, 255, 255, .25); }
+/* Ampli y pedales NAM con todas sus perillas: el modelo a la izquierda, las perillas ocupan el resto. */
+.lt-model { max-width: none; }
+.lt-model-main { flex: 0 1 280px; min-width: 220px; }
+.lt-model-side { flex: 1 1 auto; align-items: flex-start; min-width: 0; }
+.lt-model-side .knobs { flex-wrap: wrap; }
+.cab-knobs { margin-top: 4px; }
+/* Pantallas bajas o estrechas: el gráfico de la IR cede su sitio a las perillas, y las del ampli se compactan. */
+@media (max-width: 1180px), (max-height: 720px) {
+  #lt-detail .irpanel-main .irw { display: none; }
+  #lt-detail .irpanel-main .irg { display: none; }
+  #lt-detail .lt-model-side .knobs { gap: 6px 2px; flex-wrap: nowrap; }
+  #lt-detail .lt-model-side .knob { width: 54px; }
+  #lt-detail .lt-model-side .knob svg { width: 44px; height: 44px; }
+  #lt-detail .lt-model-side .knob span { font-size: 11px; }
+  #lt-detail .look-row { display: none; }
+}

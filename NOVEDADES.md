@@ -1,4 +1,8 @@
-- Modo Portátil sin el sonido de la pedalera: al entrar, CubeRig ofrece guardar en la Cube Baby 3 presets limpios (todo apagado) para que solo suene el portátil y no entre el ruido ni el ampli de la pedalera. Tus presets quedan respaldados.
-- Con la pedalera en PRESET, A, B y C cambian las escenas del banco. Es el modo recomendado para el portátil.
-- «Medir ruido» se activa en cuanto enciendes el audio.
-- Compresor de estudio, cortes de graves y agudos, puerta de ruido completa, volumen master (pulsa «Out»), delay y reverb con tap tempo, banco Worship con volúmenes igualados y biblioteca ampliada.
+- Sonido más brillante y claro: el banco Worship se renueva con amplis y gabinetes más abiertos (Twin Reverb, Magnatone y JCM900), menos graves de barro, más ataque y aire, y volúmenes igualados. Conserva la puerta que mediste.
+- Todos los bloques con sus parámetros:
+  - pedales con Drive y Tono;
+  - ampli con Ganancia, Graves, Medios, Agudos y Presencia;
+  - gabinete con corte de graves, corte de agudos y nivel;
+  - EQ de estudio con Barro, Ataque y Aire.
+- Delay y reverb con corte de graves (ambiente sin barro) y «Ducking»: el efecto baja mientras tocas y crece en los huecos, así se entienden los arreglos. El delay suma velocidad de modulación.
+- «Medir ruido» no toca la puerta si la medida sale demasiado alta.

@@ -141,11 +141,11 @@ struct TapeDelay {
   float tSm = 0.38f * (float)SR;      // tiempo suavizado (muestras): al cambiarlo se desliza, como una cinta
   float lfo = 0, send = 0;
   OnePole lp; float hpZ = 0;
-  inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod) {
+  inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod, float rateHz = 0.55f) {
     const float target = std::clamp(timeS, 0.02f, 2.5f) * (float)SR;
     tSm += (target - tSm) * 0.00012f;   // ~170 ms
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
-    lfo += 2 * (float)PI * 0.55f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
+    lfo += 2 * (float)PI * std::clamp(rateHz, 0.05f, 8.0f) / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
     float d = tSm + mod * 0.0018f * (float)SR * std::sin(lfo);
     float rp = (float)w - d; while (rp < 0) rp += N;
     int i0 = (int)rp; float fr = rp - i0;
@@ -234,6 +234,13 @@ struct Params {
   std::atomic<bool> compOn{false};
   std::atomic<float> compSustain{40}, compAttack{10}, compLevel{0}, compBlend{70};
   std::atomic<float> lowCut{70}, highCut{9500};
+  // Ajustes por bloque: drive (ganancia a la entrada del modelo) y tono; tono del ampli como en un ampli real;
+  // nivel del gabinete; EQ de estudio; cortes y «ducking» del ambiente.
+  std::atomic<float> pedDrive[3] = {0.0f, 0.0f, 0.0f}, pedTone[3] = {0.0f, 0.0f, 0.0f};
+  std::atomic<float> ampDrive{0}, ampBass{0}, ampMid{0}, ampTreble{0}, ampPresence{0};
+  std::atomic<float> cabLevel{0};
+  std::atomic<float> lowMid{0}, highMid{0}, air{0};
+  std::atomic<float> delayLowCut{150}, delayDuck{0}, delayRate{0.55f}, reverbLowCut{200}, reverbDuck{0};
 };
 
 // Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
@@ -255,8 +262,11 @@ struct Engine {
   std::string cabName;
 
   // Filtros (hilo de audio) y sus coeficientes nuevos (hilo de control).
-  Biquad lowCut, highCut, bass, mid, treble, presence;
-  Biquad nLowCut, nHighCut, nBass, nMid, nTreble, nPresence;
+  Biquad lowCut, highCut, bass, mid, treble, presence, lowMidQ, highMidQ, airQ;
+  Biquad nLowCut, nHighCut, nBass, nMid, nTreble, nPresence, nLowMid, nHighMid, nAir;
+  // Tono de cada bloque NAM (0–2 pedales: un estante de agudos; 3 ampli: graves, medios, agudos, presencia).
+  Biquad slotEq[4][4]; float slotEqKey[4] = {1e9f, 1e9f, 1e9f, 1e9f}; float sDrive[4] = {1, 1, 1, 1};
+  Biquad dlyHp, revHp; float dlyHpHz = -1, revHpHz = -1, duckEnv = 0, sDuckD = 1, sDuckR = 1;
   std::mutex eqMx;
 
   // Estado del hilo de audio.
@@ -272,7 +282,7 @@ struct Engine {
   std::atomic<bool> pend{false};
   int fadeState = 0;   // 0 nada, 1 bajando, 2 subiendo
   float fadeG = 1;
-  std::vector<double> bufA, bufB;
+  std::vector<double> bufA, bufB, bufC;
   TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0;
   float cEnv = -120, cGr = 1, sComp = 0;   // compresor: detector (dB), ganancia y fundido de encendido
   std::atomic<float> compGrDb{0};
@@ -301,8 +311,10 @@ static void rebuildEq() {
   m.set("peak", 750, 0.8, E.p.mid.load());
   t.set("hs", 3200, 0.707, E.p.treble.load());
   pr.set("peak", 5200, 1.1, E.p.presence.load());
+  Biquad lm, hm, ai;
+  lm.set("peak", 300, 1.0, E.p.lowMid.load()); hm.set("peak", 2200, 1.0, E.p.highMid.load()); ai.set("hs", 10000, 0.707, E.p.air.load());
   std::lock_guard<std::mutex> lk(E.eqMx);
-  E.nLowCut = lc; E.nHighCut = hc; E.nBass = b; E.nMid = m; E.nTreble = t; E.nPresence = pr;
+  E.nLowCut = lc; E.nHighCut = hc; E.nBass = b; E.nMid = m; E.nTreble = t; E.nPresence = pr; E.nLowMid = lm; E.nHighMid = hm; E.nAir = ai;
   E.p.eqDirty = true;
 }
 
@@ -315,13 +327,34 @@ static inline bool runSlot(int idx, NamSlot* s, bool on, double* in, double* out
   if (!s) { E.sMix[idx] = 0; return false; }
   const float target = on ? 1.0f : 0.0f;
   if (!on && E.sMix[idx] < 1e-4f) { E.sMix[idx] = 0; return false; }   // apagado del todo: no gasta procesador
-  double* ip[1] = {in};
+  // Drive: ganancia a la entrada del modelo (más o menos saturación), compensada a medias a la salida.
+  const float dDb = idx < 3 ? E.p.pedDrive[idx].load() : E.p.ampDrive.load();
+  const float dT = std::pow(10.0f, std::clamp(dDb, -24.0f, 24.0f) / 20.0f);
+  float dr = E.sDrive[idx];
+  double* pre = E.bufC.data();
+  for (int i = 0; i < n; i++) { dr += (dT - dr) * sm; pre[i] = in[i] * dr; }
+  E.sDrive[idx] = dr;
+  double* ip[1] = {pre};
   double* op[1] = {out};
   s->dsp->process(ip, op, n);
+  // Tono del bloque (se recalcula solo cuando cambia).
+  float t0, t1 = 0, t2 = 0, t3 = 0;
+  if (idx < 3) t0 = E.p.pedTone[idx].load(); else { t0 = E.p.ampBass.load(); t1 = E.p.ampMid.load(); t2 = E.p.ampTreble.load(); t3 = E.p.ampPresence.load(); }
+  const float key = t0 * 1.0f + t1 * 101.0f + t2 * 10007.0f + t3 * 1000003.0f;
+  if (key != E.slotEqKey[idx]) {
+    E.slotEqKey[idx] = key; auto& q = E.slotEq[idx];
+    if (idx < 3) { q[0].set("hs", 1800, 0.707, t0); }
+    else { q[0].set("ls", 110, 0.707, t0); q[1].set("peak", 650, 0.7, t1); q[2].set("hs", 2800, 0.707, t2); q[3].set("peak", 5500, 1.0, t3); }
+  }
+  const bool flat = idx < 3 ? t0 == 0 : (t0 == 0 && t1 == 0 && t2 == 0 && t3 == 0);
+  const float comp = std::pow(dr, -0.5f);   // compensación parcial del drive
   float g = E.sGain[idx], m = E.sMix[idx];
+  auto& q = E.slotEq[idx];
   for (int i = 0; i < n; i++) {
     g += (gT - g) * sm; m += (target - m) * sm;
-    out[i] = in[i] * (1 - m) + out[i] * g * m;
+    float y = (float)out[i] * comp;
+    if (!flat) { y = q[0].run(y); if (idx == 3) y = q[3].run(q[2].run(q[1].run(y))); }
+    out[i] = in[i] * (1 - m) + y * g * m;
   }
   E.sGain[idx] = g; E.sMix[idx] = (on && m > 0.9999f) ? 1.0f : m;
   return true;
@@ -385,6 +418,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   if (E.p.eqDirty.load() && E.eqMx.try_lock()) {
     E.lowCut.copyCoefs(E.nLowCut); E.highCut.copyCoefs(E.nHighCut); E.bass.copyCoefs(E.nBass);
     E.mid.copyCoefs(E.nMid); E.treble.copyCoefs(E.nTreble); E.presence.copyCoefs(E.nPresence);
+    E.lowMidQ.copyCoefs(E.nLowMid); E.highMidQ.copyCoefs(E.nHighMid); E.airQ.copyCoefs(E.nAir);
     E.p.eqDirty = false; E.eqMx.unlock();
   }
 
@@ -455,6 +489,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   double* nxt = E.bufB.data();
   Fir* fir = E.cab.load();
   const float cabT = (fir && E.p.cabOn.load()) ? 1.0f : 0.0f;
+  const float cabG = dbToLin(std::clamp(E.p.cabLevel.load(), -24.0f, 12.0f));
   const uint32_t order = E.p.order.load();
   for (int k = 0; k < 8; k++) {
     const uint32_t id = (order >> (k * 4)) & 0xF;
@@ -468,12 +503,12 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
         for (int i = 0; i < n; i++) {
           float x = (float)cur[i];
           E.sCab += (cabT - E.sCab) * sm;
-          if (fir) { float w = fir->run(x); x = x * (1 - E.sCab) + w * E.sCab; }
+          if (fir) { float w = fir->run(x) * cabG; x = x * (1 - E.sCab) + w * E.sCab; }
           cur[i] = E.highCut.run(E.lowCut.run(x));
         }
         break;
       case 3:
-        for (int i = 0; i < n; i++) cur[i] = E.presence.run(E.treble.run(E.mid.run(E.bass.run((float)cur[i]))));
+        for (int i = 0; i < n; i++) cur[i] = E.airQ.run(E.presence.run(E.highMidQ.run(E.treble.run(E.mid.run(E.lowMidQ.run(E.bass.run((float)cur[i])))))));
         break;
     }
   }
@@ -489,6 +524,11 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   static int dIdle = 0, rIdle = 0;
   dIdle = dOn ? 0 : dIdle + n; rIdle = rOn ? 0 : rIdle + n;
   const bool dActive = dOn || dIdle < (int)(SR * (dTime * 40 + 1)), rActive = rOn || rIdle < (int)(SR * (rDecay * 1.5f + 1));
+  const float dLc = std::clamp(E.p.delayLowCut.load(), 20.0f, 1000.0f), rLc = std::clamp(E.p.reverbLowCut.load(), 20.0f, 1000.0f);
+  if (dLc != E.dlyHpHz) { E.dlyHpHz = dLc; E.dlyHp.set("hp", dLc, 0.707, 0); }
+  if (rLc != E.revHpHz) { E.revHpHz = rLc; E.revHp.set("hp", rLc, 0.707, 0); }
+  const float dDuck = std::clamp(E.p.delayDuck.load(), 0.0f, 100.0f) * 0.01f, rDuck = std::clamp(E.p.reverbDuck.load(), 0.0f, 100.0f) * 0.01f, dRate = E.p.delayRate.load();
+  const float duA = 1 - std::exp(-1.0f / (0.005f * (float)SR)), duR = 1 - std::exp(-1.0f / (0.35f * (float)SR));
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];
     if (E.fadeState == 1) E.fadeG = std::max(0.0f, E.fadeG - fOut);
@@ -497,8 +537,12 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
     // Ambiente (después del fundido: las colas cruzan los cambios de escena).
     {
       E.sDMix += (dMixT - E.sDMix) * sm; E.sRMix += (rMixT - E.sRMix) * sm;
-      if (dActive) x += E.dly.run(x, dOn, dTime, dFb, dTone, dMod) * E.sDMix;
-      if (rActive) x += E.rev.run(x, rOn, rDecay, rPre, rTone) * E.sRMix;
+      // Ducking: mientras tocas el ambiente baja y crece en los huecos (se entienden los arreglos).
+      const float ax = std::fabs(x); E.duckEnv += (ax - E.duckEnv) * (ax > E.duckEnv ? duA : duR);
+      const float lvl = std::clamp((20.0f * std::log10(E.duckEnv + 1e-9f) + 50.0f) / 35.0f, 0.0f, 1.0f);
+      E.sDuckD = 1 - dDuck * 0.85f * lvl; E.sDuckR = 1 - rDuck * 0.85f * lvl;
+      if (dActive) x += E.dlyHp.run(E.dly.run(x, dOn, dTime, dFb, dTone, dMod, dRate)) * E.sDMix * E.sDuckD;
+      if (rActive) x += E.revHp.run(E.rev.run(x, rOn, rDecay, rPre, rTone)) * E.sRMix * E.sDuckR;
     }
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
@@ -854,6 +898,11 @@ static void setParams(const json& c) {
   f("delayMs", E.p.delayMs); f("delayFb", E.p.delayFb); f("delayMix", E.p.delayMix); f("delayTone", E.p.delayTone); f("delayMod", E.p.delayMod);
   b("compOn", E.p.compOn); f("compSustain", E.p.compSustain); f("compAttack", E.p.compAttack); f("compLevel", E.p.compLevel); f("compBlend", E.p.compBlend);
   f("lowCut", E.p.lowCut); f("highCut", E.p.highCut);
+  f("pedalDrive", E.p.pedDrive[0]); f("pedal2Drive", E.p.pedDrive[1]); f("pedal3Drive", E.p.pedDrive[2]);
+  f("pedalTone", E.p.pedTone[0]); f("pedal2Tone", E.p.pedTone[1]); f("pedal3Tone", E.p.pedTone[2]);
+  f("ampDrive", E.p.ampDrive); f("ampBass", E.p.ampBass); f("ampMid", E.p.ampMid); f("ampTreble", E.p.ampTreble); f("ampPresence", E.p.ampPresence);
+  f("cabLevel", E.p.cabLevel); f("lowMid", E.p.lowMid); f("highMid", E.p.highMid); f("air", E.p.air);
+  f("delayLowCut", E.p.delayLowCut); f("delayDuck", E.p.delayDuck); f("delayRate", E.p.delayRate); f("reverbLowCut", E.p.reverbLowCut); f("reverbDuck", E.p.reverbDuck);
   f("reverbDecay", E.p.reverbDecay); f("reverbMix", E.p.reverbMix); f("reverbPre", E.p.reverbPre); f("reverbTone", E.p.reverbTone);
   uint32_t o;
   if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }
@@ -1010,7 +1059,7 @@ static void meterThread() {
 int main() {
   SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
   std::ios::sync_with_stdio(false);
-  E.bufA.assign(MAXF, 0.0); E.bufB.assign(MAXF, 0.0);
+  E.bufA.assign(MAXF, 0.0); E.bufB.assign(MAXF, 0.0); E.bufC.assign(MAXF, 0.0);
   rebuildEq();
   std::thread(meterThread).detach();
   send({{"ev", "ready"}, {"version", "0.1.0"}});

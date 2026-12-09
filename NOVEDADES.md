@@ -1,3 +1,5 @@
+- El bloque de abajo del modo portátil tiene siempre la misma altura, la del gabinete, así no da saltos al cambiar de bloque.
+
 - CubeRig se abre maximizado, ocupando toda la pantalla. Al restaurar la ventana vuelve a su tamaño normal.
 - El bloque de abajo del modo portátil se adapta al ancho de la pantalla: compacto en portátiles y más amplio a pantalla completa, con perillas más grandes y mejor repartidas.
 

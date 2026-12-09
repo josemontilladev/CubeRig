@@ -1034,3 +1034,6 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
   #lt-detail .lt-model-main { flex: 0 1 300px; }
   #lt-detail .lt-model-side .knobs { flex-wrap: nowrap; }
 }
+/* Mismo alto en todos los bloques (el del gabinete), para que el panel no salte al cambiar de bloque. */
+#lt-detail.detail { min-height: calc(clamp(78px, 6vw, 120px) + 130px); }
+@media (max-width: 1180px), (max-height: 720px) { #lt-detail.detail { min-height: 218px; } }

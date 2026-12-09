@@ -1,3 +1,11 @@
+- Footswitches del modo portátil, fiables y configurables como un controlador MIDI. La pedalera va en LIVE (así arranca al enchufarla) y en el panel de los pies eliges qué hace cada uno:
+  - al pisar: escena A, B o C, escena siguiente o anterior, banco siguiente o anterior, afinador o nada;
+  - al repisar la escena que ya suena: por defecto A va al banco anterior, B al banco siguiente y C abre el afinador.
+  Con el afinador abierto, cualquier pie lo cierra. Ya no hay gestos de tres pisadas: el modo Pedalera o Portátil se cambia en la app.
+- Presets limpios nuevos para el portátil, con todo apagado. CubeRig te ofrece guardarlos al pasar a modo portátil.
+- En modo Pedalera los pies hacen lo de siempre en la Cube Baby: en LIVE encienden y apagan secciones (A: IR CAB y reverb, B: delay y modulación, C: drive) y en PRESET cargan tus presets. El panel de los pies lo explica.
+- Bloque de abajo más compacto en el modo portátil: perillas más pequeñas en una fila, botones en una línea y, en el gabinete, la curva y sus perillas lado a lado. La cadena gana sitio.
+
 - Dos bancos Matchless nuevos en el modo portátil:
   - «Matchless», con Superchief 120 y DC30;
   - «Matchless combo», con HC30, Lightning 15 y DC30.

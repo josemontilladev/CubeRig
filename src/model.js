@@ -64,9 +64,12 @@ export const FACTORY = [
 
 // Presets limpios para el modo Portátil: las tres secciones apagadas, así la pedalera deja pasar la guitarra
 // sin su ampli, gabinete ni efectos y solo suena el PC. La ganancia distinta (inaudible con DRIVE apagado)
-// sirve para reconocer qué preset se cargó con el pie.
-export const NEUTRAL = [1, 3, 5].map((g) => [0, g, 7, 0, 0, 0x46, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]);
-export const isNeutral = (p) => !p.sw1 && !p.sw2 && !p.sw3;
+// sirve para reconocer qué preset se cargó con el pie. El tipo de ampli también cambia (tampoco se oye):
+// así una carga mueve a la vez ganancia y tipo, cosa que una perilla sola nunca hace.
+// En modo portátil la pedalera va en LIVE y cada pie enciende o apaga una sección: con estos valores AMB
+// (gabinete «Sin IR», reverb 0) y FX (delay sin mezcla, MOD apagado) no suenan; DRIVE queda lo más neutro posible.
+export const NEUTRAL = [0, 1, 2].map(() => [0, 0, 7, 0, 0, 0x46, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]);
+export const isNeutral = (p) => !p.sw1 && !p.sw2 && !p.sw3 && !p.ir && !p.reverb && !p.mix && p.mod === 8;
 // Presets para alabanza: limpio con ambiente, lead con mucho delay y reverb, y overdrive.
 // [modelo, ganancia, tono, reverb, repeticiones, volumen, tiempo, mezcla, mod, gabinete, AMB, FX, DRIVE]
 export const WORSHIP = {

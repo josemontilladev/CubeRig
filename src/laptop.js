@@ -76,6 +76,14 @@ const LT_BOOLS = ['compOn', 'gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn'
 export const SCENE_N = 3;      // escenas por banco (una por footswitch)
 const MAX_BANKS = 20;
 const FS_LETTERS = ['A', 'B', 'C'];
+// Qué hace cada footswitch en modo portátil (pedalera en LIVE). Lo elige el usuario en el panel de los pies.
+const FS_ACTIONS = [['scene0', 'Escena A'], ['scene1', 'Escena B'], ['scene2', 'Escena C'], ['sceneNext', 'Escena siguiente'], ['scenePrev', 'Escena anterior'], ['bankNext', 'Banco siguiente'], ['bankPrev', 'Banco anterior'], ['tuner', 'Afinador'], ['none', 'Nada']];
+// «re»: qué hace repisar el pie de la escena que ya suena.
+const FS_RE_DEFAULT = { A: 'bankPrev', B: 'bankNext', C: 'tuner' };
+const FS_DEFAULT = { A: 'scene0', B: 'scene1', C: 'scene2' };
+const fsSaved = ld('cuberig.fsmap', {});
+const fsMap = { ...FS_DEFAULT, ...fsSaved, re: { ...FS_RE_DEFAULT, ...(fsSaved.re || {}) } };
+delete fsMap.repress;
 const DEF_P = { input: 0, gate: -62, gateOn: true, gateHold: 150, gateRelease: 150, gateRange: -80,
   compOn: false, compSustain: 40, compAttack: 10, compLevel: 0, compBlend: 70, lowCut: 70, highCut: 9500,
   pedalDrive: 0, pedal2Drive: 0, pedal3Drive: 0, pedalTone: 0, pedal2Tone: 0, pedal3Tone: 0,
@@ -1062,9 +1070,8 @@ function renderDetail() {
   if (NAM_SLOTS.includes(b.id)) ctl = namPanel(b.id);
   else if (b.id === 'cab') {
     ctl = S.cab
-      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabWarn()}${cabGraph()}<div class="knobs cab-knobs" data-ref="knobs"></div></div>
-         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">${icon('folder')}Cambiar IR…</button>${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button>
-         <span class="note">Sin límite de 512 muestras: aquí la IR suena entera.</span></div></div>`
+      ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabWarn()}<div class="ir-row"><div class="ir-graph">${cabGraph()}</div><div class="knobs cab-knobs" data-ref="knobs"></div></div></div>
+         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">${icon('folder')}Cambiar IR…</button><div class="lt-actions">${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button></div></div></div>`
       : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
          ${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
@@ -1221,7 +1228,7 @@ function initScenes() {
   const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });
   document.addEventListener('pointerdown', (e) => closeMenus(e.target.closest?.('.menu-wrap')));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
-  // Footswitches de la pedalera → escenas (modo portátil). Tres pisadas seguidas en B → cambia de modo (en los dos modos).
+  // Footswitches de la pedalera → escenas (solo en modo portátil; en modo pedalera manda el firmware de la Cube Baby).
   dev.onDevice((e) => {
     if (e.type === 'footswitch') onFootswitch(e);
     if (e.type === 'presetfs') onPresetFs(e);
@@ -1229,16 +1236,17 @@ function initScenes() {
     if (e.type === 'footswitch-combo') {
       const first = fsHist.find((h) => performance.now() - h.at < 900);
       if (S.mode === 'laptop' && first && first.before !== S.sc.active) setScene(first.before, 'click');
-      fsHist.length = 0; dbl.at = 0; dbl.n = 0; fsPrev = null;
+      fsHist.length = 0; fsPrev = null;
+      if (e.keys === 'AB') toast('A+B: la pedalera entró en su modo de edición y ahí los pies no cambian escenas. Toca A+B otra vez para salir y luego B+C para PRESET.', true);
     }
     // Aquello no era una pisada sino un preset de la pedalera cargándose: se vuelve a la escena de antes.
-    if (e.type === 'footswitch-revert') { dbl.at = 0; if (S.mode === 'laptop' && fsPrev != null && fsPrev !== S.sc.active) setScene(fsPrev, 'click'); fsPrev = null; }
+    if (e.type === 'footswitch-revert') { if (S.mode === 'laptop' && fsPrev != null && fsPrev !== S.sc.active) setScene(fsPrev, 'click'); fsPrev = null; }
     if (e.type === 'state') { watchFs(); paintFsMode(); if (S.mode === 'laptop') paintScenes(); }
     if (e.type === 'presetmode') {
       paintFsMode();
       if (S.mode === 'laptop') paintScenes();
-      if (e.on && S.mode === 'laptop') toast('Pedalera en PRESET: A, B y C cambian las escenas del banco');
-      else if (!e.on && S.mode === 'laptop') toast('Pedalera en LIVE: A, B y C eligen escena, pero también encienden secciones de la pedalera. Para el portátil es mejor PRESET (B+C).');
+      if (e.on && S.mode === 'laptop') toast('Pedalera en PRESET: para el portátil déjala en LIVE (toca B+C a la vez)', true);
+      else if (!e.on && S.mode === 'laptop') toast('Pedalera en LIVE: los pies cambian escenas y bancos');
       else if (S.mode !== 'laptop') toast(e.on ? 'Pedalera en modo PRESET: A, B y C cargan tus presets' : 'Pedalera en modo LIVE: A, B y C encienden y apagan efectos');
     }
   });
@@ -1263,58 +1271,37 @@ export function importDropped(files) {
   E.importFiles(ok).catch((err) => toast('No se pudieron importar: ' + err.message, true));
 }
 
-// Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera algo más tranquila
-// (solo hace falta ver la triple pisada en B y reflejar las secciones), pero lo bastante rápida para no perderla.
+// Vigilancia de footswitches: rápida en modo portátil (escenas); en modo pedalera más tranquila,
+// solo para reflejar en pantalla las secciones y el preset que carga la pedalera.
 const FS_PAUSE_PEDAL = 30;
 const watchFs = () => dev.watchFootswitches(dev.state.connected, S.mode === 'laptop' ? dev.FS_PAUSE : FS_PAUSE_PEDAL);
-// Tres pisadas seguidas en B (menos de 0,7 s entre una y otra) → cambia de modo. Dos pisadas seguidas
-// en cualquier footswitch siguen siendo «pasar de banco». Las dos primeras pisadas ya cambiaron de
-// escena o de banco: al llegar la tercera se vuelve a la escena de antes.
-// (Mantener B pisado no sirve: la pedalera no deja rastro de una pisada larga. A+B y A+C le cargan presets.)
-const TAP_GAP_MS = 700;   // con el pie, dos pisadas «seguidas» tardan entre 0,3 y 0,7 s
-// Lo mismo con A en modo portátil: tres pisadas seguidas abren o cierran el afinador.
-const dbl = { at: 0, n: 0, key: '', before: null };
 let fsPrev = null;   // escena antes de la última pisada (por si hay que deshacerla)
+// Modo portátil: cada pisada hace lo que diga el mapa de los pies. En modo pedalera no se hace nada aquí:
+// la Cube Baby ya enciende y apaga sus secciones (LIVE) o carga sus presets (PRESET), y app.js lo refleja.
 function onFootswitch(e) {
-  const now = performance.now();
-  fsHist.push({ at: now, before: S.sc.active }); if (fsHist.length > 4) fsHist.shift();
-  if (e.fs === 'B' || (e.fs === 'A' && S.mode === 'laptop')) {
-    if (dbl.key === e.fs && now - dbl.at < TAP_GAP_MS) dbl.n++;
-    else { dbl.n = 1; dbl.key = e.fs; dbl.before = S.mode === 'laptop' ? S.sc.active : null; }
-    dbl.at = now;
-    if (dbl.n >= 3) {
-      dbl.at = 0; dbl.n = 0;
-      if (S.mode === 'laptop' && dbl.before != null) setScene(dbl.before, 'footswitch');
-      if (e.fs === 'A') { toggleTuner(); return; }
-      e.combo = tripleB('Triple B: modo pedalera (la sección B de la pedalera quedó cambiada: písala una vez para devolverla)');
-      return;
-    }
-  } else dbl.at = 0;
-  if (S.mode === 'laptop') { fsPrev = S.sc.active; footswitch(FS_LETTERS.indexOf(e.fs)); e.scene = sceneLabel(S.sc.active); }
+  if (S.mode !== 'laptop') return;
+  fsHist.push({ at: performance.now(), before: S.sc.active }); if (fsHist.length > 4) fsHist.shift();
+  fsPrev = S.sc.active; fsAction(e.fs); e.scene = sceneLabel(S.sc.active);
 }
 
-// Triple B: cambia entre modo pedalera y portátil, esté la pedalera en LIVE o en PRESET.
-function tripleB(pedalNote) {
-  const next = S.mode === 'laptop' ? 'pedal' : 'laptop';
-  setMode(next);
-  toast(next === 'laptop' ? 'Triple B: modo portátil (NAM)' : pedalNote);
-  return next;
+export function fsAction(k) {
+  const a = fsMap[k] || 'none', i = S.sc.active, b = bankOf(i), n = banks(), tot = S.sc.list.length;
+  const m = /^scene(\d)$/.exec(a);
+  // Con el afinador abierto, cualquier pie lo cierra y no hace nada más.
+  if (TUN.on) { toggleTuner(); return; }
+  if (m && +m[1] === i % SCENE_N) { runFsAction(fsMap.re[k] || 'none', i, b, n, tot); return; }
+  runFsAction(a, i, b, n, tot);
 }
-// En PRESET la pedalera no deja ver el footswitch, solo qué preset cargó (o apagó al repisarlo).
-// Tres pisadas seguidas sobre el preset B = triple B. Si no se sabe qué preset fue (dos presets iguales),
-// vale cualquiera repetido tres veces.
-const pdbl = { at: 0, n: 0, key: null };
-function onPresetFs(e) {
-  const now = performance.now();
-  // Pedalera en PRESET con los presets limpios: cargar el preset A, B o C cambia a esa escena del banco.
-  if (S.mode === 'laptop' && e.kind === 'load' && e.preset != null && e.preset >= 0 && e.preset < SCENE_N) setScene(bankOf(S.sc.active) * SCENE_N + e.preset, 'footswitch');
-  if (e.preset != null && e.preset !== 1) { pdbl.n = 0; return; }
-  const key = e.preset ?? e.sig;
-  // Cada pisada se avisa cuando se asienta (una vuelta más): se deja algo más de margen que en LIVE.
-  if (pdbl.key === key && now - pdbl.at < TAP_GAP_MS + 250) pdbl.n++; else { pdbl.n = 1; pdbl.key = key; }
-  pdbl.at = now;
-  if (pdbl.n >= 3) { pdbl.n = 0; pdbl.at = 0; tripleB('Triple B: modo pedalera (sigue en PRESET: A, B y C cargan tus presets)'); }
+function runFsAction(a, i, b, n, tot) {
+  const m = /^scene(\d)$/.exec(a);
+  if (m) setScene(b * SCENE_N + +m[1], 'footswitch');
+  else if (a === 'sceneNext' || a === 'scenePrev') setScene(((i + (a === 'sceneNext' ? 1 : -1)) % tot + tot) % tot, 'footswitch');
+  else if (a === 'bankNext' || a === 'bankPrev') { if (n > 1) goBank(a === 'bankNext' ? 1 : -1); }
+  else if (a === 'tuner') toggleTuner();
 }
+// En PRESET con el modo portátil no se mueve nada (la pedalera debe ir en LIVE); en modo pedalera
+// la pestaña del preset la sigue app.js.
+function onPresetFs() { if (S.mode === 'laptop') fsPrev = null; }
 const fsHist = [];   // escena de antes de cada pisada reciente (para deshacer un B+C)
 
 // ── Qué hacen los pies ahora (indicador de arriba, en los dos modos) ─────
@@ -1343,19 +1330,32 @@ function paintFsHelp() {
   const known = dev.fsWatch.modeKnown, pm = dev.fsWatch.presetMode, laptop = S.mode === 'laptop';
   const here = (l, p) => (known && laptop === l && pm === p ? ' here' : '');
   const row = (k, t) => `<li><kbd>${k}</kbd><span>${t}</span></li>`;
-  h.innerHTML = `<p class="fh-intro">La pedalera tiene dos modos propios: <b>LIVE</b> y <b>PRESET</b>. Se cambia entre ellos pisando <kbd>B</kbd>+<kbd>C</kbd> a la vez. Lo que hacen los pies depende de ese modo y del modo de CubeRig (arriba a la izquierda). <b>3× B</b> cambia siempre entre Pedalera y Portátil.</p>
+  const opts = (v, re) => FS_ACTIONS.filter(([id]) => !re || !/^scene\d$/.test(id)).map(([id, l]) => `<option value="${id}"${id === v ? ' selected' : ''}>${l}</option>`).join('');
+  const map = `<section class="fh-map${laptop ? ' here' : ''}"><h4>Qué hace cada pie en modo Portátil <span>con la pedalera en <b class="t-live">LIVE</b></span></h4>
+      <p class="fh-sub">Al pisar</p>
+      <div class="fh-maprows">${FS_LETTERS.map((k) => `<label class="fh-maprow"><kbd>${k}</kbd><select data-fsmap="${k}" aria-label="Footswitch ${k} al pisar">${opts(fsMap[k])}</select></label>`).join('')}</div>
+      <p class="fh-sub">Al repisar la escena que ya suena</p>
+      <div class="fh-maprows">${FS_LETTERS.map((k) => `<label class="fh-maprow"><kbd>${k}</kbd><select data-fsre="${k}" aria-label="Footswitch ${k} al repisar">${opts(fsMap.re[k], true)}</select></label>`).join('')}</div>
+      <p class="fh-note">C también enciende el ampli interno de la Cube Baby y puede notarse en el sonido; A y B no, con los presets limpios guardados. Si C te molesta, déjalo en «Nada» y usa A y B (por ejemplo escena siguiente y banco siguiente).</p></section>`;
+  // Modo Pedalera: los pies los gobierna la Cube Baby (igual que sin CubeRig); CubeRig solo lo refleja.
+  const pedal = `<section class="fh-ped${laptop ? '' : ' here'}"><h4>Qué hace cada pie en modo Pedalera</h4>
+    <p class="fh-intro">Suena la Cube Baby y los pies los gobierna ella. Tiene dos modos propios que se cambian pisando <span class="nw"><kbd>B</kbd>+<kbd>C</kbd></span> a la vez; al enchufarla arranca en <b>LIVE</b>. El modo de CubeRig (Pedalera o Portátil) se cambia arriba a la izquierda.</p>
     <div class="fh-grid">
-      <section class="fh-card${here(true, false)}"><h4>Portátil · pedalera en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Elige la escena del banco')}${row('2× igual', 'Pasa al banco siguiente')}${row('3× A', 'Abre o cierra el afinador')}${row('3× B', 'Pasa a modo Pedalera')}</ul></section>
-      <section class="fh-card${here(true, true)}"><h4>Portátil · pedalera en <b class="t-preset">PRESET</b></h4><ul>${row('A · B · C', 'Cambian la escena del banco')}${row('B+C', 'Pasa la pedalera a LIVE')}${row('3× B', 'Pasa a modo Pedalera')}</ul><p class="fh-note">Con los presets limpios guardados la pedalera no mete su sonido: es el modo recomendado para el portátil.</p></section>
-      <section class="fh-card${here(false, false)}"><h4>Pedalera · en <b class="t-live">LIVE</b></h4><ul>${row('A B C', 'Encienden y apagan los efectos de la cadena')}${row('3× B', 'Pasa a modo Portátil')}${row('B+C', 'Pasa a PRESET para cambiar de preset')}</ul></section>
-      <section class="fh-card${here(false, true)}"><h4>Pedalera · en <b class="t-preset">PRESET</b></h4><ul>${row('A B C', 'Cargan tus presets A, B y C')}${row('3× B', 'Pasa a modo Portátil')}${row('B+C', 'Vuelve a LIVE (para encender y apagar efectos)')}</ul></section>
-    </div>`;
+      <section class="fh-card${here(false, false)}"><h4>En <b class="t-live">LIVE</b> · efectos del preset que suena</h4><ul>${row('A', 'IR CAB y reverb')}${row('B', 'Delay y modulación')}${row('C', 'Drive (el ampli)')}${row('B+C', 'Pasa a PRESET')}</ul></section>
+      <section class="fh-card${here(false, true)}"><h4>En <b class="t-preset">PRESET</b> · cambiar de preset</h4><ul>${row('A B C', 'Cargan tus presets A, B y C')}${row('Repisar', 'Apaga el preset; otra pisada lo vuelve a cargar')}${row('B+C', 'Vuelve a LIVE')}</ul></section>
+    </div></section>`;
+  h.innerHTML = laptop ? map + pedal : pedal + map;
 }
 function initFsMode() {
   const b = $('#fs-mode'), h = $('#fs-help'); if (!b || !h) return;
   const show = (v) => { h.hidden = !v; b.setAttribute('aria-expanded', v); if (v) paintFsHelp(); };
   b.addEventListener('click', (e) => { e.stopPropagation(); show(h.hidden); });
-  document.addEventListener('click', (e) => { if (!h.hidden && !e.target.closest('.fs-wrap')) show(false); });
+  h.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-fsmap], [data-fsre]'); if (!sel) return;
+    if (sel.dataset.fsmap) fsMap[sel.dataset.fsmap] = sel.value; else fsMap.re[sel.dataset.fsre] = sel.value;
+    sv('cuberig.fsmap', fsMap);
+  });
+  document.addEventListener('click', (e) => { if (!h.hidden && !e.target.closest('.fs-wrap, .cs-pop')) show(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !h.hidden) show(false); });
   paintFsMode();
 }

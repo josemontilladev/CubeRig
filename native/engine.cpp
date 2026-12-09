@@ -16,7 +16,7 @@
 //   {"cmd":"ir_clear"}
 //   {"cmd":"use","pedal":"<key>|null","pedal2":…,"pedal3":…,"amp":"<key>|null","cab":"<key>|null"}   cambia al instante
 //   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
-//   {"cmd":"set", "<clave>": valor, …}      (ver Params; ambiente: delayOn/Ms/Fb/Mix/Tone/Mod, reverbOn/Decay/Mix/Pre/Tone)
+//   {"cmd":"set", "<clave>": valor, …}      (ver Params; ambiente: delayOn/Ms/Fb/Mix/Tone/Mod, reverbOn/Decay/Mix/Pre/Tone/Mod/Shimmer, pedalMix)
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
 //   {"cmd":"tuner","on":true|false}   afinador: silencia la salida y manda {"ev":"tuner","hz","clarity","db"} 20 veces/s
 //   {"cmd":"quit"}
@@ -174,22 +174,43 @@ struct HallReverb {
   float gain[L] = {0};
   std::vector<float> pre = std::vector<float>(8192, 0.0f); int pw = 0;
   Allpass ap[4] = {Allpass(142, 0.7f), Allpass(107, 0.7f), Allpass(379, 0.65f), Allpass(277, 0.65f)};
-  float lastDecay = -1, lastTone = -1, send = 0, lfo = 0;
-  HallReverb() { for (int k = 0; k < L; k++) line[k].assign(len[k] + 64, 0.0f); }
-  inline float run(float x, bool on, float decayS, float preMs, float toneHz) {
+  float lastDecay = -1, lastTone = -1, send = 0, lfo = 0, lfo2 = 0, shFb = 0;
+  // Shimmer: transpositor de octava (dos lecturas a doble velocidad con ventanas cruzadas) realimentado.
+  static constexpr int SHN = 8192; std::vector<float> shb = std::vector<float>(SHN, 0.0f); int shw = 0; float shPh = 0;
+  OnePole shLp; float shHpZ = 0;
+  inline float octave(float x) {
+    shb[shw] = x; shw = (shw + 1) & (SHN - 1);
+    const float win = 2400.0f; shPh += 1.0f; if (shPh >= win) shPh -= win;
+    float acc = 0;
+    for (int t = 0; t < 2; t++) {
+      float ph = shPh + t * win * 0.5f; if (ph >= win) ph -= win;
+      // La lectura se acerca a la escritura 1 muestra por muestra: avanza al doble de velocidad (una octava).
+      float rp = (float)shw - (win + 64.0f) + ph; while (rp < 0) rp += SHN;
+      int i0 = (int)rp; float fr = rp - i0; float v = shb[i0 & (SHN - 1)] * (1 - fr) + shb[(i0 + 1) & (SHN - 1)] * fr;
+      acc += v * std::sin((float)PI * ph / win);
+    }
+    return acc * 0.7071f;
+  }
+  HallReverb() { for (int k = 0; k < L; k++) line[k].assign(len[k] + 64, 0.0f); shLp.setHz(5000); }
+  inline float run(float x, bool on, float decayS, float preMs, float toneHz, float mod = 0.3f, float shim = 0.0f) {
     if (decayS != lastDecay) { lastDecay = decayS; const float T = std::clamp(decayS, 0.2f, 20.0f); for (int k = 0; k < L; k++) gain[k] = std::pow(10.0f, -3.0f * len[k] / (T * (float)SR)); }
     if (toneHz != lastTone) { lastTone = toneHz; for (int k = 0; k < L; k++) damp[k].setHz(toneHz); }
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
     pre[pw] = x * send; const int pd = (int)(std::clamp(preMs, 0.0f, 150.0f) * 0.001f * (float)SR);
     float in = pre[(pw - pd + 8192) & 8191]; pw = (pw + 1) & 8191;
+    // Shimmer: la cola transpuesta una octava vuelve a entrar (sin graves y con agudos suaves).
+    if (shim > 0.001f) { float sh = shLp.run(octave(shFb)); shHpZ += (sh - shHpZ) * 0.05f; sh -= shHpZ; in += sh * shim * 0.6f; }
     for (auto& a : ap) in = a.run(in);
     // Lectura (dos líneas con un leve vaivén para que la cola no suene metálica).
     lfo += 2 * (float)PI * 0.3f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
+    lfo2 += 2 * (float)PI * 0.47f / (float)SR; if (lfo2 > 2 * (float)PI) lfo2 -= 2 * (float)PI;
+    const float dep = 2.0f + std::clamp(mod, 0.0f, 1.0f) * 28.0f;
     float o[L];
     for (int k = 0; k < L; k++) {
       const int n = (int)line[k].size();
-      if (k < 2) {
-        float rp = pos[k] - len[k] - (k ? -1 : 1) * 12.0f * std::sin(lfo) - 13.0f; while (rp < 0) rp += n;
+      if (k < 4) {
+        const float lf = k < 2 ? std::sin(lfo) : std::sin(lfo2);
+        float rp = pos[k] - len[k] - ((k & 1) ? -1 : 1) * dep * lf - (dep + 1.0f); while (rp < 0) rp += n;
         int i0 = (int)rp; float fr = rp - i0; o[k] = line[k][i0 % n] * (1 - fr) + line[k][(i0 + 1) % n] * fr;
       } else o[k] = line[k][(pos[k] - len[k] + n) % n];
     }
@@ -203,6 +224,7 @@ struct HallReverb {
       line[k][pos[k]] = std::isfinite(v) ? v : 0.0f; pos[k] = (pos[k] + 1) % (int)line[k].size();
       out += (k & 1 ? -o[k] : o[k]);
     }
+    shFb = out * 0.5f;
     return out * 1.0f;
   }
 };
@@ -241,6 +263,9 @@ struct Params {
   std::atomic<float> cabLevel{0};
   std::atomic<float> lowMid{0}, highMid{0}, air{0};
   std::atomic<float> delayLowCut{150}, delayDuck{0}, delayRate{0.55f}, reverbLowCut{200}, reverbDuck{0};
+  // Mezcla limpia de cada pedal (100 = solo el pedal) y reverb con modulación y «shimmer» (octava arriba).
+  std::atomic<float> pedMix[3] = {100.0f, 100.0f, 100.0f};
+  std::atomic<float> reverbMod{30}, reverbShimmer{0};
 };
 
 // Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
@@ -349,12 +374,14 @@ static inline bool runSlot(int idx, NamSlot* s, bool on, double* in, double* out
   const bool flat = idx < 3 ? t0 == 0 : (t0 == 0 && t1 == 0 && t2 == 0 && t3 == 0);
   const float comp = std::pow(dr, -0.5f);   // compensación parcial del drive
   float g = E.sGain[idx], m = E.sMix[idx];
+  const float bl = idx < 3 ? std::clamp(E.p.pedMix[idx].load(), 0.0f, 100.0f) * 0.01f : 1.0f;
   auto& q = E.slotEq[idx];
   for (int i = 0; i < n; i++) {
     g += (gT - g) * sm; m += (target - m) * sm;
     float y = (float)out[i] * comp;
     if (!flat) { y = q[0].run(y); if (idx == 3) y = q[3].run(q[2].run(q[1].run(y))); }
-    out[i] = in[i] * (1 - m) + y * g * m;
+    const float w = m * bl;
+    out[i] = in[i] * (1 - w) + y * g * w;
   }
   E.sGain[idx] = g; E.sMix[idx] = (on && m > 0.9999f) ? 1.0f : m;
   return true;
@@ -520,6 +547,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   const float dTime = E.p.delayMs.load() * 0.001f, dFb = std::clamp(E.p.delayFb.load(), 0.0f, 95.0f) * 0.01f, dTone = E.p.delayTone.load() * 1000.0f, dMod = E.p.delayMod.load() * 0.01f;
   const float dMixT = std::clamp(E.p.delayMix.load(), 0.0f, 100.0f) * 0.01f, rMixT = std::clamp(E.p.reverbMix.load(), 0.0f, 100.0f) * 0.01f;
   const float rDecay = E.p.reverbDecay.load(), rPre = E.p.reverbPre.load(), rTone = E.p.reverbTone.load() * 1000.0f;
+  const float rMod = std::clamp(E.p.reverbMod.load(), 0.0f, 100.0f) * 0.01f, rShim = std::clamp(E.p.reverbShimmer.load(), 0.0f, 100.0f) * 0.01f;
   // Apagados se siguen procesando unos segundos para que la cola se apague sola; luego no gastan.
   static int dIdle = 0, rIdle = 0;
   dIdle = dOn ? 0 : dIdle + n; rIdle = rOn ? 0 : rIdle + n;
@@ -542,7 +570,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
       const float lvl = std::clamp((20.0f * std::log10(E.duckEnv + 1e-9f) + 50.0f) / 35.0f, 0.0f, 1.0f);
       E.sDuckD = 1 - dDuck * 0.85f * lvl; E.sDuckR = 1 - rDuck * 0.85f * lvl;
       if (dActive) x += E.dlyHp.run(E.dly.run(x, dOn, dTime, dFb, dTone, dMod, dRate)) * E.sDMix * E.sDuckD;
-      if (rActive) x += E.revHp.run(E.rev.run(x, rOn, rDecay, rPre, rTone)) * E.sRMix * E.sDuckR;
+      if (rActive) x += E.revHp.run(E.rev.run(x, rOn, rDecay, rPre, rTone, rMod, rShim)) * E.sRMix * E.sDuckR;
     }
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
@@ -903,6 +931,7 @@ static void setParams(const json& c) {
   f("ampDrive", E.p.ampDrive); f("ampBass", E.p.ampBass); f("ampMid", E.p.ampMid); f("ampTreble", E.p.ampTreble); f("ampPresence", E.p.ampPresence);
   f("cabLevel", E.p.cabLevel); f("lowMid", E.p.lowMid); f("highMid", E.p.highMid); f("air", E.p.air);
   f("delayLowCut", E.p.delayLowCut); f("delayDuck", E.p.delayDuck); f("delayRate", E.p.delayRate); f("reverbLowCut", E.p.reverbLowCut); f("reverbDuck", E.p.reverbDuck);
+  f("pedalMix", E.p.pedMix[0]); f("pedal2Mix", E.p.pedMix[1]); f("pedal3Mix", E.p.pedMix[2]); f("reverbMod", E.p.reverbMod); f("reverbShimmer", E.p.reverbShimmer);
   f("reverbDecay", E.p.reverbDecay); f("reverbMix", E.p.reverbMix); f("reverbPre", E.p.reverbPre); f("reverbTone", E.p.reverbTone);
   uint32_t o;
   if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }

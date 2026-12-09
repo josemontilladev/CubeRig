@@ -1,3 +1,6 @@
+- CubeRig se abre maximizado, ocupando toda la pantalla. Al restaurar la ventana vuelve a su tamaño normal.
+- El bloque de abajo del modo portátil se adapta al ancho de la pantalla: compacto en portátiles y más amplio a pantalla completa, con perillas más grandes y mejor repartidas.
+
 - Footswitches del modo portátil, fiables y configurables como un controlador MIDI. La pedalera va en LIVE (así arranca al enchufarla) y en el panel de los pies eliges qué hace cada uno:
   - al pisar: escena A, B o C, escena siguiente o anterior, banco siguiente o anterior, afinador o nada;
   - al repisar la escena que ya suena: por defecto A va al banco anterior, B al banco siguiente y C abre el afinador.

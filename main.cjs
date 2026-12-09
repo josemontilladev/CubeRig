@@ -362,9 +362,11 @@ function createWindow() {
     title: 'CubeRig',
     icon: path.join(__dirname, 'assets', 'icon.ico'),
     autoHideMenuBar: true,
+    show: false,   // se enseña ya maximizada (ocupa toda la pantalla); al restaurarla vuelve a 1320×840
     // Sin frenar temporizadores en segundo plano: los footswitches se vigilan aunque la ventana esté tapada o minimizada.
     webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.cjs') },
   });
+  win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.loadURL('cuberig://app/index.html');
   mainWin = win;
   win.on('closed', () => { mainWin = null; });

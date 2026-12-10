@@ -142,6 +142,7 @@ struct TapeDelay {
   float lfo = 0, send = 0, rph = 0;
   OnePole lp, lp2; float hpZ = 0;
   TapeDelay() { lp2.setHz(3200); }
+  void clear() { std::fill(buf.begin(), buf.end(), 0.0f); hpZ = 0; send = 0; rph = 0; }
   // Tipo: 0 cinta, 1 analógico (oscuro y saturado), 2 digital (limpio y estable), 3 modulado (vaivén amplio),
   // 4 reverso (cada trozo suena al revés) y 5 lo-fi (estrecho y granuloso, como una radio vieja).
   inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod, float rateHz = 0.55f, int type = 0) {
@@ -222,6 +223,14 @@ struct HallReverb {
       acc += v * std::sin((float)PI * ph / win);
     }
     return acc * 0.7071f;
+  }
+  void clear() {
+    for (auto& l : line) std::fill(l.begin(), l.end(), 0.0f);
+    std::fill(pre.begin(), pre.end(), 0.0f); std::fill(shb.begin(), shb.end(), 0.0f);
+    for (auto& a : ap) std::fill(a.b.begin(), a.b.end(), 0.0f);
+    for (auto& a : bloom) std::fill(a.b.begin(), a.b.end(), 0.0f);
+    for (auto& a : disp) std::fill(a.b.begin(), a.b.end(), 0.0f);
+    send = 0; shFb = 0; shHpZ = 0; gEnv = 0; gG = 0; gSince = 1 << 30;
   }
   HallReverb() { for (int k = 0; k < L; k++) { line[k].assign(len[k] + 64, 0.0f); rl[k] = len[k]; } shLp.setHz(5000); springLp.setHz(4200); }
   inline float run(float x, bool on, float decayS, float preMs, float toneHz, float mod = 0.3f, float shim = 0.0f, int ty = 0) {
@@ -424,7 +433,7 @@ struct Engine {
   int fadeState = 0;   // 0 nada, 1 bajando, 2 subiendo
   float fadeG = 1;
   std::vector<double> bufA, bufB, bufC;
-  TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0;
+  TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0; bool dClr = true, rClr = true;
   ModFx mod;
   float cEnv = -120, cGr = 1, sComp = 0;   // compresor: detector (dB), ganancia y fundido de encendido
   std::atomic<float> compGrDb{0};
@@ -668,13 +677,14 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   const float fOut = 1.0f / (0.004f * (float)SR), fIn = 1.0f / (0.008f * (float)SR);
   const bool dOn = E.p.delayOn.load(), rOn = E.p.reverbOn.load();
   const float dTime = E.p.delayMs.load() * 0.001f, dFb = std::clamp(E.p.delayFb.load(), 0.0f, 95.0f) * 0.01f, dTone = E.p.delayTone.load() * 1000.0f, dMod = E.p.delayMod.load() * 0.01f;
-  const float dMixT = std::clamp(E.p.delayMix.load(), 0.0f, 100.0f) * 0.01f, rMixT = std::clamp(E.p.reverbMix.load(), 0.0f, 100.0f) * 0.01f;
+  // Al apagarlos, la cola se corta con un fundido corto (~50 ms) y se vacía: no sigue sonando ni vuelve al encender.
+  const float dMixT = dOn ? std::clamp(E.p.delayMix.load(), 0.0f, 100.0f) * 0.01f : 0.0f, rMixT = rOn ? std::clamp(E.p.reverbMix.load(), 0.0f, 100.0f) * 0.01f : 0.0f;
   const float rDecay = E.p.reverbDecay.load(), rPre = E.p.reverbPre.load(), rTone = E.p.reverbTone.load() * 1000.0f;
   const float rMod = std::clamp(E.p.reverbMod.load(), 0.0f, 100.0f) * 0.01f, rShim = std::clamp(E.p.reverbShimmer.load(), 0.0f, 100.0f) * 0.01f;
-  // Apagados se siguen procesando unos segundos para que la cola se apague sola; luego no gastan.
-  static int dIdle = 0, rIdle = 0;
-  dIdle = dOn ? 0 : dIdle + n; rIdle = rOn ? 0 : rIdle + n;
-  const bool dActive = dOn || dIdle < (int)(SR * (dTime * 40 + 1)), rActive = rOn || rIdle < (int)(SR * (rDecay * 1.5f + 1));
+  // Apagados solo se procesan mientras dura el fundido de salida; luego no gastan.
+  const bool dActive = dOn || E.sDMix > 1e-5f, rActive = rOn || E.sRMix > 1e-5f;
+  if (dOn) E.dClr = false; else if (!dActive && !E.dClr) { E.dly.clear(); E.dClr = true; }
+  if (rOn) E.rClr = false; else if (!rActive && !E.rClr) { E.rev.clear(); E.rClr = true; }
   const float dLc = std::clamp(E.p.delayLowCut.load(), 20.0f, 1000.0f), rLc = std::clamp(E.p.reverbLowCut.load(), 20.0f, 1000.0f);
   if (dLc != E.dlyHpHz) { E.dlyHpHz = dLc; E.dlyHp.set("hp", dLc, 0.707, 0); }
   if (rLc != E.revHpHz) { E.revHpHz = rLc; E.revHp.set("hp", rLc, 0.707, 0); }

@@ -412,13 +412,10 @@ async function savePresets() {
 $('#btn-save').addEventListener('click', savePresets);
 // Modo Portátil: la pedalera tiene que dejar pasar la guitarra limpia (si no, el PC recibe su ampli y su ruido).
 let neutralAsked = false;
-async function offerNeutral(force = false) {
-  if (!dev.state.connected) { if (force) toast('Conecta la pedalera primero', true); return; }
-  if (!presetsRead && force) { neutralAsked = true; await connectAndRead(); }
-  if (!presetsRead) { if (force) toast('No se pudieron leer los presets de la pedalera: vuelve a intentarlo', true); return; }
-  if (!force && (neutralAsked || !document.body.classList.contains('mode-laptop'))) return;
+async function offerNeutral() {
+  if (neutralAsked || !presetsRead || !dev.state.connected || !document.body.classList.contains('mode-laptop')) return;
   // Ya limpios y distinguibles (tipo distinto en cada uno): no se pregunta. Los limpios antiguos (mismo tipo) se renuevan.
-  if (!force && S.saved.every(isNeutral)) return;
+  if (S.saved.every(isNeutral)) return;
   neutralAsked = true;
   const ok = await confirmDialog({ icon: 'save', title: 'Dejar la pedalera limpia para el portátil', text: 'Ahora la Cube Baby le pasa al portátil su propio sonido (ampli, gabinete, efectos y su ruido) y CubeRig lo procesa encima. CubeRig guarda en la pedalera 3 presets limpios, con todo apagado, para que solo suene el portátil. Usa la pedalera en LIVE (B+C): A, B y C cambian las escenas y los bancos, y lo que hace cada pie se elige en el panel de los pies. Tus presets actuales quedan respaldados y vuelves a ellos con «Presets Worship» o «Presets de fábrica».', ok: 'Guardar presets limpios', cancel: 'Ahora no' });
   if (!ok) return;
@@ -516,7 +513,6 @@ window.addEventListener('cuberig:tuner', (e) => {
   if (!dev.state.connected || !S.presets?.length) return;
   S.presets.forEach((p, i) => dev.setLive(i, 'volume', e.detail ? 0 : p.volume));
 });
-window.addEventListener('cuberig:neutral', () => offerNeutral(true));
 window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'laptop') offerNeutral(); if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };

@@ -570,6 +570,16 @@ async function stopAudio() {
   if (S.loopbackWas) await loopback(true);
   S.loopbackWas = null;
 }
+let pedalWasConnected = dev.state.connected, restartT = 0;
+function restartAudioSoon() {
+  clearTimeout(restartT);
+  restartT = setTimeout(async () => {
+    await stopAudio(); await new Promise((r) => setTimeout(r, 400)); await startAudio();
+    // Si la tarjeta todavía no estaba lista, un segundo intento.
+    setTimeout(() => { if (!S.running && !S.starting) startAudio(); }, 3000);
+    toast('La pedalera se volvió a conectar: audio reiniciado');
+  }, 1800);
+}
 // Medición real: un clic sale, vuelve por el loopback de la pedalera y se cronometra.
 async function measure() {
   if (!S.running) return;
@@ -1489,6 +1499,13 @@ function initScenes() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
   // Footswitches de la pedalera → escenas (solo en modo portátil; en modo pedalera manda el firmware de la Cube Baby).
   dev.onDevice((e) => {
+    // La pedalera volvió (USB desenchufado o apagada y encendida): Windows quitó y repuso su tarjeta de sonido y el
+    // audio en marcha se quedó mudo sin avisar. Se reinicia solo (y vuelve a apagar su loopback, que se reinicia en 1).
+    if (e.type === 'state' || e.type === 'reconnected') {
+      const now = dev.state.connected;
+      if (now && !pedalWasConnected && (S.running || S.starting)) restartAudioSoon();
+      pedalWasConnected = now;
+    }
     if (e.type === 'footswitch') onFootswitch(e);
     if (e.type === 'presetfs') onPresetFs(e);
     // B+C a la vez: la pedalera cambia de LIVE a PRESET. Las pisadas que se vieron no eran escenas: se deshacen.

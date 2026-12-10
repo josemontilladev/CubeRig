@@ -1,3 +1,7 @@
+- Si la Cube Baby se desconecta o se apaga y se vuelve a encender, CubeRig reinicia su audio solo. Antes el audio se quedaba mudo sin avisar y solo se oía la pedalera (sin la modulación ni los cambios de CubeRig).
+
+- Al apagar el delay o la reverb, o al pasar a una escena que no los tiene, su cola se corta con un fundido corto en lugar de seguir sonando varios segundos, y no vuelve a aparecer al encenderlos de nuevo.
+
 - Arreglado el menú del clic derecho en la cadena: al pulsar una opción («Quitar de la cadena», «Encender», «Presets en la biblioteca») el menú se cerraba antes de hacer nada.
 
 - Nuevo botón «Guardar presets limpios en la pedalera» en el panel de los pies (arriba, «Pies: …»). Úsalo si oyes delay, reverb o el ampli de la Cube Baby aunque estén apagados en CubeRig: vienen de sus propios presets. Tus presets quedan respaldados.

@@ -1,3 +1,5 @@
+- Al pulsar «In» en la cadena se abre el bloque Entrada, con el nivel de la guitarra de esa escena (como «Out» abre el volumen master).
+
 - Si la Cube Baby se desconecta o se apaga y se vuelve a encender, CubeRig reinicia su audio solo. Antes el audio se quedaba mudo sin avisar y solo se oía la pedalera (sin la modulación ni los cambios de CubeRig).
 
 - Al apagar el delay o la reverb, o al pasar a una escena que no los tiene, su cola se corta con un fundido corto en lugar de seguir sonando varios segundos, y no vuelve a aparecer al encenderlos de nuevo.

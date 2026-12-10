@@ -747,7 +747,7 @@ function paintTop() {
   paintMeters();
 }
 
-function meterHtml(id, label) { return `<div class="endcap lt-meter${id === 'out' ? ' fx-out' : ''}" data-meter="${id}"${id === 'out' ? ' data-fx="out" title="Volumen master"' : ''}><span class="cap-anchor"><span class="lt-meter-bar"><i></i></span><b>${label}</b></span></div>`; }
+function meterHtml(id, label) { return `<div class="endcap lt-meter${id === 'out' ? ' fx-out' : ' fx-in'}" data-meter="${id}"${id === 'out' ? ' data-fx="out" title="Volumen master"' : id === 'in' ? ' title="Nivel de entrada de esta escena" role="button"' : ''}><span class="cap-anchor"><span class="lt-meter-bar"><i></i></span><b>${label}</b></span></div>`; }
 function paintMeters() {
   const set = (id, db) => {
     const m = document.querySelector(`[data-meter="${id}"] i`); if (!m) return;
@@ -1721,6 +1721,8 @@ export function initLaptop({ toast: t }) {
   $('#lt-chain').addEventListener('click', (e) => {
     const tg = e.target.closest('[data-toggle]');
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }
+    // «In»: abre el bloque Entrada (nivel de la guitarra en esta escena y puerta), como «Out» abre el master.
+    if (e.target.closest('[data-meter="in"]')) { S.sel = 'input'; paintChain(); renderDetail(); syncLibTab(); return; }
     const b = e.target.closest('[data-fx]'); if (!b) return;
     const id = b.dataset.fx;
     S.sel = id; paintChain(); renderDetail();

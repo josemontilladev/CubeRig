@@ -795,6 +795,12 @@ function drawCables() {
 
 function setP(k, v) {
   S.p[k] = v; saveP(); send({ cmd: 'set', [k]: v });
+  // Tocar un ajuste de un efecto apagado lo enciende: si no, se ajusta sin oír nada.
+  const fx = SWITCHED.find((id) => k.startsWith(id) && k !== id + 'On');
+  if (fx && !S.p[fx + 'On']) {
+    S.p[fx + 'On'] = true; saveP(); send({ cmd: 'set', [fx + 'On']: true }); paintChain();
+    document.querySelectorAll(`#lt-detail [data-onoff="${fx}"]`).forEach((b) => { b.classList.add('on'); b.textContent = 'Encendido'; });
+  }
   if (LT_RANGES[k]) document.querySelectorAll(`#lt-chain .mini[data-k="${k}"]`).forEach((m) => m.style.setProperty('--r', ltKnob(k).r));
   // Subtítulos que dependen de un valor (puerta, volumen) al día sin repintar la cadena.
   if (/^comp/.test(k)) { const el = document.querySelector(`#lt-chain [data-fx="comp"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = compSub(); }
@@ -1299,7 +1305,7 @@ function setSub(v) {
 // Selector de tipo (modulación, delay, reverb): una fila de opciones encima de las perillas.
 const typeHtml = (k, names) => `<div class="seg type-seg" role="group" aria-label="Tipo">${names.map((l, i) => `<button type="button" class="chip${(S.p[k] | 0) === i ? ' on' : ''}" data-type="${k}" data-v="${i}">${l}</button>`).join('')}</div>`;
 function setType(k, v) {
-  if ((S.p[k] | 0) === v) return;
+  if ((S.p[k] | 0) === v) { const fx = k.replace('Type', ''); if (!S.p[fx + 'On']) toggle(fx); return; }
   if (k === 'modType') { const p = MOD_TYPES[v][1]; Object.assign(S.p, p); send({ cmd: 'set', ...p }); }
   setP(k, v);
   if (k === 'modType' && !S.p.modOn) toggle('mod');

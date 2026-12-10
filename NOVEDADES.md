@@ -1,3 +1,5 @@
+- Mover una perilla o elegir el tipo en Modulación, Delay, Reverb o Compresor enciende el bloque si estaba apagado. Antes se podía ajustar un efecto apagado sin oír ningún cambio.
+
 - Más efectos: en Modulación llegan rotativo (altavoz giratorio), uni-vibe, trémolo armónico y auto-wah; en Delay, reverso y lo-fi; en Reverb, gated (la de los 80) y ambiente.
 - Unos 25 presets nuevos en la biblioteca para esos efectos (rotativo lento y rápido, uni-vibe, auto-wah funk, delay reverso, lo-fi roto, gated 80s, ambiente infinito…).
 - Clic derecho en un bloque de la cadena: encenderlo o apagarlo, abrir la biblioteca para cambiarlo y, en los pedales y en Mod, «Quitar de la cadena». Mod vuelve a aparecer al elegir un preset de modulación.

@@ -1,3 +1,7 @@
+- Arreglado el menú del clic derecho en la cadena: al pulsar una opción («Quitar de la cadena», «Encender», «Presets en la biblioteca») el menú se cerraba antes de hacer nada.
+
+- Nuevo botón «Guardar presets limpios en la pedalera» en el panel de los pies (arriba, «Pies: …»). Úsalo si oyes delay, reverb o el ampli de la Cube Baby aunque estén apagados en CubeRig: vienen de sus propios presets. Tus presets quedan respaldados.
+
 - Se quita el cambio de la 0.4.5 que ponía a cero en vivo los efectos de la Cube Baby en modo portátil: tantas escrituras seguidas hacían que la pedalera dejara de responder y fallaran los footswitches. Para que la pedalera no añada su propio delay ni su reverb, acepta «Guardar presets limpios» al entrar en modo portátil.
 
 - Mover una perilla o elegir el tipo en Modulación, Delay, Reverb o Compresor enciende el bloque si estaba apagado. Antes se podía ajustar un efecto apagado sin oír ningún cambio.

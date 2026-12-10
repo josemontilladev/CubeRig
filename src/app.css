@@ -337,6 +337,8 @@ button.status:hover, button.status[aria-expanded="true"] { background: rgba(255,
 .fh-maprow > :last-child { flex: 1; min-width: 0; }
 .fh-maprow :is(select, .csel) { height: 34px; padding: 0 12px 0 14px; border-radius: 999px; border: 1px solid var(--line2); background: #141415; color: var(--text); font: 400 13px var(--body); }
 .fh-map .fh-note { line-height: 1.45; }
+.fh-clean { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); display: grid; gap: 8px; justify-items: start; }
+.fh-clean p { margin: 0; color: var(--dim2); font-size: 12px; line-height: 1.45; }
 @media (max-width: 760px) { .fh-maprows { grid-template-columns: 1fr; } }
 .fs-help kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line2); background: rgba(255, 255, 255, .05); color: var(--text); font: 600 11.5px/18px var(--display); text-align: center; }
 @media (max-width: 1320px) { .fs-txt { display: none; } .fs-mode { padding-right: 10px; } }

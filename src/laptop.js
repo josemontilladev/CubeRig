@@ -1484,7 +1484,7 @@ function initScenes() {
     const o = e.target.closest('[data-bankop]'); if (o) { m.hidden = true; if (o.dataset.bankop === 'add') addBank(); else if (o.dataset.bankop === 'del') removeBank(); else { const d = SOUND_BANKS.find((x) => x.id === o.dataset.bankop); if (d) addSoundBank(d); }  }
   });
   // Cualquier menú abierto se cierra al tocar fuera de él o con Escape.
-  const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });
+  const closeMenus = (keep) => document.querySelectorAll('.menu:not([hidden]):not(.ctx-menu)').forEach((m) => { if (m.parentElement !== keep) m.hidden = true; });
   document.addEventListener('pointerdown', (e) => closeMenus(e.target.closest?.('.menu-wrap')));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
   // Footswitches de la pedalera → escenas (solo en modo portátil; en modo pedalera manda el firmware de la Cube Baby).
@@ -1602,7 +1602,8 @@ function paintFsHelp() {
       <div class="fh-maprows">${FS_LETTERS.map((k) => `<label class="fh-maprow"><kbd>${k}</kbd><select data-fsmap="${k}" aria-label="Footswitch ${k} al pisar">${opts(fsMap[k])}</select></label>`).join('')}</div>
       <p class="fh-sub">Al repisar la escena que ya suena</p>
       <div class="fh-maprows">${FS_LETTERS.map((k) => `<label class="fh-maprow"><kbd>${k}</kbd><select data-fsre="${k}" aria-label="Footswitch ${k} al repisar">${opts(fsMap.re[k], true)}</select></label>`).join('')}</div>
-      <p class="fh-note">C también enciende el ampli interno de la Cube Baby y puede notarse en el sonido; A y B no, con los presets limpios guardados. Si C te molesta, déjalo en «Nada» y usa A y B (por ejemplo escena siguiente y banco siguiente).</p></section>`;
+      <p class="fh-note">C también enciende el ampli interno de la Cube Baby y puede notarse en el sonido; A y B no, con los presets limpios guardados. Si C te molesta, déjalo en «Nada» y usa A y B (por ejemplo escena siguiente y banco siguiente).</p>
+      <div class="fh-clean"><p>¿Oyes delay, reverb o el ampli de la Cube Baby aunque estén apagados en CubeRig? Son los de sus propios presets: guarda en ella presets limpios.</p><button type="button" class="btn btn-ghost" data-neutral>${icon('save')}Guardar presets limpios en la pedalera</button></div></section>`;
   // Modo Pedalera: los pies los gobierna la Cube Baby (igual que sin CubeRig); CubeRig solo lo refleja.
   const pedal = `<section class="fh-ped${laptop ? '' : ' here'}"><h4>Qué hace cada pie en modo Pedalera</h4>
     <p class="fh-intro">Suena la Cube Baby y los pies los gobierna ella. Tiene dos modos propios que se cambian pisando <span class="nw"><kbd>B</kbd>+<kbd>C</kbd></span> a la vez; al enchufarla arranca en <b>LIVE</b>. El modo de CubeRig (Pedalera o Portátil) se cambia arriba a la izquierda.</p>
@@ -1616,6 +1617,7 @@ function initFsMode() {
   const b = $('#fs-mode'), h = $('#fs-help'); if (!b || !h) return;
   const show = (v) => { h.hidden = !v; b.setAttribute('aria-expanded', v); if (v) paintFsHelp(); };
   b.addEventListener('click', (e) => { e.stopPropagation(); show(h.hidden); });
+  h.addEventListener('click', (e) => { if (e.target.closest('[data-neutral]')) { show(false); window.dispatchEvent(new CustomEvent('cuberig:neutral')); } });
   h.addEventListener('change', (e) => {
     const sel = e.target.closest('[data-fsmap], [data-fsre]'); if (!sel) return;
     if (sel.dataset.fsmap) fsMap[sel.dataset.fsmap] = sel.value; else fsMap.re[sel.dataset.fsre] = sel.value;

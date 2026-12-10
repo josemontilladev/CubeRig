@@ -1,3 +1,5 @@
+- Modo portátil: la Cube Baby ya no mete su propio ampli, gabinete, delay, reverb ni modulación en el sonido aunque sus presets los tengan (por ejemplo los Worship) y aunque las pisadas en LIVE enciendan sus secciones. Mientras estás en portátil esas partes quedan a cero en vivo, sin grabar nada en la pedalera; al volver a modo Pedalera recupera sus valores. Así, apagar Delay o Reverb en CubeRig los apaga de verdad.
+
 - Mover una perilla o elegir el tipo en Modulación, Delay, Reverb o Compresor enciende el bloque si estaba apagado. Antes se podía ajustar un efecto apagado sin oír ningún cambio.
 
 - Más efectos: en Modulación llegan rotativo (altavoz giratorio), uni-vibe, trémolo armónico y auto-wah; en Delay, reverso y lo-fi; en Reverb, gated (la de los 80) y ambiente.

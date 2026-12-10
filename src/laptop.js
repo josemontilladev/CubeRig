@@ -41,7 +41,7 @@ const BLOCKS = [
   { id: 'cab', name: 'Cab', kind: 'cab', desc: 'El gabinete: una IR en WAV a resolución completa (hasta 170 ms), sin el límite de la pedalera. Apágalo si el modelo NAM ya incluye gabinete («full rig»).' },
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
   { id: 'out', name: 'Salida', kind: 'stomp', desc: 'Volumen master: sube o baja todas las escenas y bancos a la vez, sin cambiar cómo suenan entre ellas. Un limitador a −1 dBFS evita que sature.' },
-  { id: 'mod', name: 'Mod', kind: 'stomp', desc: 'Modulación: chorus, flanger, phaser, trémolo o vibrato. Arrástralo para cambiarlo de sitio: después del ampli suena como en el loop de efectos; antes, como un pedal delante del ampli.' },
+  { id: 'mod', name: 'Mod', kind: 'stomp', desc: 'Modulación: chorus, flanger, phaser, trémolo, vibrato, rotativo, uni-vibe, trémolo armónico o auto-wah. Arrástralo para cambiarlo de sitio: después del ampli suena como en el loop de efectos; antes, como un pedal delante del ampli.' },
   { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay al final de la cadena: de cinta, analógico (oscuro y saturado), digital (limpio) o modulado. Las repeticiones siguen sonando al cambiar de escena o al apagarlo. «Tap» marca el tempo con la subdivisión elegida.' },
   { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb después del delay: hall amplio, sala, plate o muelle como el de un ampli. La cola sigue sonando al cambiar de escena o al apagarla.' },
 ];
@@ -51,9 +51,11 @@ const AMBIENT = ['delay', 'reverb'];
 const SWITCHED = ['comp', 'mod', ...AMBIENT];
 // Tipos de modulación, delay y reverb. Al elegir una modulación se ponen ajustes de partida para ese tipo.
 const MOD_TYPES = [['Chorus', { modRate: 0.8, modDepth: 45, modMix: 50, modFb: 0 }], ['Flanger', { modRate: 0.25, modDepth: 70, modMix: 50, modFb: 55 }],
-  ['Phaser', { modRate: 0.5, modDepth: 60, modMix: 50, modFb: 40 }], ['Trémolo', { modRate: 4.5, modDepth: 50, modMix: 100, modFb: 0 }], ['Vibrato', { modRate: 5, modDepth: 30, modMix: 100, modFb: 0 }]];
-const DELAY_TYPES = ['Cinta', 'Analógico', 'Digital', 'Modulado'];
-const REVERB_TYPES = ['Hall', 'Sala', 'Plate', 'Muelle'];
+  ['Phaser', { modRate: 0.5, modDepth: 60, modMix: 50, modFb: 40 }], ['Trémolo', { modRate: 4.5, modDepth: 50, modMix: 100, modFb: 0 }], ['Vibrato', { modRate: 5, modDepth: 30, modMix: 100, modFb: 0 }],
+  ['Rotativo', { modRate: 0.8, modDepth: 70, modMix: 100, modFb: 0 }], ['Uni-vibe', { modRate: 1.2, modDepth: 70, modMix: 50, modFb: 0 }],
+  ['Trém. armónico', { modRate: 4, modDepth: 60, modMix: 100, modFb: 0 }], ['Auto-wah', { modRate: 1, modDepth: 50, modMix: 100, modFb: 50 }]];
+const DELAY_TYPES = ['Cinta', 'Analógico', 'Digital', 'Modulado', 'Reverso', 'Lo-fi'];
+const REVERB_TYPES = ['Hall', 'Sala', 'Plate', 'Muelle', 'Gated', 'Ambiente'];
 // Presets de los efectos propios, para probar desde la biblioteca: [nombre, descripción, ajustes].
 const FX_PRESETS = {
   mod: [
@@ -71,6 +73,17 @@ const FX_PRESETS = {
     ['Trémolo cortado', 'Rápido y profundo, casi un corte', { modType: 3, modRate: 8, modDepth: 95, modMix: 100, modFb: 0 }],
     ['Vibrato suave', 'Afinación que ondula un poco', { modType: 4, modRate: 4.5, modDepth: 25, modMix: 100, modFb: 0 }],
     ['Vibrato marcado', 'Ondulación clara, sonido antiguo', { modType: 4, modRate: 6, modDepth: 55, modMix: 100, modFb: 0 }],
+    ['Rotativo lento', 'Altavoz giratorio de órgano, despacio', { modType: 5, modRate: 0.8, modDepth: 70, modMix: 100, modFb: 0 }],
+    ['Rotativo rápido', 'Altavoz giratorio a toda velocidad', { modType: 5, modRate: 6.5, modDepth: 75, modMix: 100, modFb: 0 }],
+    ['Rotativo suave', 'Giro lento y sutil para limpios', { modType: 5, modRate: 1.2, modDepth: 40, modMix: 70, modFb: 0 }],
+    ['Uni-vibe', 'El latido líquido de los 60', { modType: 6, modRate: 1.2, modDepth: 70, modMix: 50, modFb: 0 }],
+    ['Uni-vibe lento', 'Ondas lentas y profundas', { modType: 6, modRate: 0.6, modDepth: 90, modMix: 55, modFb: 0 }],
+    ['Uni-vibe vibrato', 'Solo la señal modulada', { modType: 6, modRate: 3, modDepth: 60, modMix: 100, modFb: 0 }],
+    ['Trémolo armónico', 'Graves y agudos laten a destiempo', { modType: 7, modRate: 4, modDepth: 60, modMix: 100, modFb: 0 }],
+    ['Trémolo armónico lento', 'Pulso suave y amplio', { modType: 7, modRate: 2, modDepth: 80, modMix: 100, modFb: 0 }],
+    ['Auto-wah funk', 'Se abre con cada golpe de púa', { modType: 8, modRate: 1, modDepth: 55, modMix: 100, modFb: 60 }],
+    ['Auto-wah suave', 'Filtro sutil para rasgueos', { modType: 8, modRate: 1, modDepth: 35, modMix: 70, modFb: 30 }],
+    ['Envelope intenso', 'Mucha resonancia, muy marcado', { modType: 8, modRate: 1, modDepth: 85, modMix: 100, modFb: 85 }],
   ],
   delay: [
     ['Slapback', 'Un rebote corto, rockabilly y country', { delayType: 2, delayMs: 110, delayFb: 5, delayMix: 30, delayTone: 6, delayMod: 0, delayLowCut: 120 }],
@@ -82,6 +95,14 @@ const FX_PRESETS = {
     ['Corchea con puntillo', 'El de worship, a 120 BPM', { delayType: 2, delayMs: 375, delaySub: 0.75, delayFb: 35, delayMix: 28, delayTone: 6, delayMod: 10, delayLowCut: 300, delayDuck: 40 }],
     ['Ambiente modulado', 'Largo, con chorus en las repeticiones', { delayType: 3, delayMs: 650, delayFb: 50, delayMix: 30, delayTone: 5, delayMod: 40, delayLowCut: 300, delayDuck: 30 }],
     ['Repeticiones infinitas', 'Se acumulan casi sin fin', { delayType: 0, delayMs: 550, delayFb: 82, delayMix: 30, delayTone: 3.5, delayMod: 30, delayLowCut: 250 }],
+    ['Doble', 'Repetición muy corta que engorda la nota', { delayType: 2, delayMs: 60, delayFb: 0, delayMix: 35, delayTone: 7, delayMod: 15, delayLowCut: 150 }],
+    ['Digital de estadio', 'Largo y brillante para solos', { delayType: 2, delayMs: 700, delayFb: 40, delayMix: 25, delayTone: 9, delayMod: 5, delayLowCut: 300, delayDuck: 50 }],
+    ['Analógico de solo', 'Repeticiones que acompañan sin tapar', { delayType: 1, delayMs: 360, delayFb: 30, delayMix: 20, delayTone: 2.8, delayMod: 20, delayLowCut: 200, delayDuck: 45 }],
+    ['Modulado suave', 'Un poco de chorus en las repeticiones', { delayType: 3, delayMs: 420, delayFb: 30, delayMix: 22, delayTone: 5, delayMod: 25, delayLowCut: 200 }],
+    ['Reverso', 'Cada frase vuelve al revés', { delayType: 4, delayMs: 600, delayFb: 25, delayMix: 45, delayTone: 6, delayMod: 0, delayLowCut: 200 }],
+    ['Reverso ambiental', 'Largo, para pads y ambientes', { delayType: 4, delayMs: 1000, delayFb: 50, delayMix: 40, delayTone: 5, delayMod: 0, delayLowCut: 300 }],
+    ['Lo-fi', 'Como una radio vieja', { delayType: 5, delayMs: 420, delayFb: 40, delayMix: 30, delayTone: 2.2, delayMod: 30, delayLowCut: 400 }],
+    ['Lo-fi roto', 'Granuloso y con mucho vaivén', { delayType: 5, delayMs: 300, delayFb: 55, delayMix: 35, delayTone: 2, delayMod: 70, delayRate: 1.2, delayLowCut: 500 }],
   ],
   reverb: [
     ['Sala pequeña', 'Un poco de aire, muy natural', { reverbType: 1, reverbDecay: 0.8, reverbMix: 20, reverbPre: 5, reverbTone: 6, reverbShimmer: 0 }],
@@ -94,6 +115,14 @@ const FX_PRESETS = {
     ['Muelle surf', 'Mucho muelle, para surf', { reverbType: 3, reverbDecay: 3, reverbMix: 45, reverbPre: 0, reverbTone: 6, reverbShimmer: 0 }],
     ['Shimmer', 'Cola una octava arriba', { reverbType: 0, reverbDecay: 7, reverbMix: 35, reverbPre: 40, reverbTone: 7, reverbMod: 45, reverbShimmer: 40 }],
     ['Catedral', 'Enorme, para notas largas', { reverbType: 0, reverbDecay: 11, reverbMix: 40, reverbPre: 60, reverbTone: 5.5, reverbMod: 40, reverbShimmer: 0 }],
+    ['Habitación', 'Muy corta, casi no se nota', { reverbType: 1, reverbDecay: 0.5, reverbMix: 18, reverbPre: 0, reverbTone: 7, reverbShimmer: 0 }],
+    ['Plate de voz', 'La clásica de estudio, larga', { reverbType: 2, reverbDecay: 3.5, reverbMix: 28, reverbPre: 30, reverbTone: 6.5, reverbShimmer: 0 }],
+    ['Muelle profundo', 'Mucho muelle con cola larga', { reverbType: 3, reverbDecay: 4, reverbMix: 35, reverbPre: 0, reverbTone: 4.5, reverbShimmer: 0 }],
+    ['Gated 80s', 'Cola grande cortada en seco', { reverbType: 4, reverbDecay: 3, reverbMix: 35, reverbPre: 5, reverbTone: 7, reverbShimmer: 0 }],
+    ['Gated corta', 'Un golpe de sala que se corta rápido', { reverbType: 4, reverbDecay: 1.5, reverbMix: 30, reverbPre: 0, reverbTone: 6, reverbShimmer: 0 }],
+    ['Ambiente', 'La cola crece poco a poco, como un pad', { reverbType: 5, reverbDecay: 6, reverbMix: 35, reverbPre: 20, reverbTone: 6, reverbMod: 50, reverbShimmer: 0 }],
+    ['Ambiente infinito', 'Nubes larguísimas para notas sueltas', { reverbType: 5, reverbDecay: 12, reverbMix: 45, reverbPre: 40, reverbTone: 5, reverbMod: 60, reverbShimmer: 0 }],
+    ['Ambiente con shimmer', 'Nube con una octava arriba', { reverbType: 5, reverbDecay: 9, reverbMix: 40, reverbPre: 30, reverbTone: 7, reverbMod: 50, reverbShimmer: 35 }],
   ],
 };
 const FX_TYPE_KEY = { mod: 'modType', delay: 'delayType', reverb: 'reverbType' };
@@ -101,7 +130,8 @@ const FX_TABS = Object.keys(FX_PRESETS);
 const fxPresetOn = (tab, p) => S.p[tab + 'On'] && Object.entries(p).every(([k, v]) => S.p[k] === v);
 function applyFxPreset(tab, i) {
   const [name, , p] = FX_PRESETS[tab][i]; if (S.mode !== 'laptop') setMode('laptop');
-  Object.assign(S.p, p, { [tab + 'On']: true }); saveP(); send({ cmd: 'set', ...p, [tab + 'On']: true });
+  Object.assign(S.p, p, { [tab + 'On']: true }); if (tab === 'mod') S.p.noMod = false; saveP(); send({ cmd: 'set', ...p, [tab + 'On']: true });
+  if (tab === 'mod' && !S.order.includes('mod')) { S.order = [...S.order, 'mod']; saveScenes(); send({ cmd: 'set', order: S.order }); }
   S.sel = tab; paintChain(); renderDetail(); paintLib();
   toast(`${name} → ${BLOCKS.find((b) => b.id === tab).name} · ${sceneLabel(S.sc.active)}`);
 }
@@ -124,7 +154,7 @@ export const LT_RANGES = {
   compSustain: [0, 100], compAttack: [1, 50], compLevel: [-12, 12], compBlend: [0, 100], lowCut: [20, 300], highCut: [3000, 16000],
   pedalDrive: [-12, 18], pedal2Drive: [-12, 18], pedal3Drive: [-12, 18], pedalTone: [-12, 12], pedal2Tone: [-12, 12], pedal3Tone: [-12, 12],
   ampDrive: [-12, 18], ampBass: [-12, 12], ampMid: [-12, 12], ampTreble: [-12, 12], ampPresence: [-12, 12], cabLevel: [-12, 12],
-  lowMid: [-12, 12], highMid: [-12, 12], air: [-12, 12], delayLowCut: [20, 800], delayDuck: [0, 100], delayRate: [0.1, 5], modRate: [0.1, 10], modDepth: [0, 100], modMix: [0, 100], modFb: [0, 90], modType: [0, 4], delayType: [0, 3], reverbType: [0, 3], reverbLowCut: [20, 800], reverbDuck: [0, 100], reverbMod: [0, 100], reverbShimmer: [0, 100], pedalMix: [0, 100], pedal2Mix: [0, 100], pedal3Mix: [0, 100], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
+  lowMid: [-12, 12], highMid: [-12, 12], air: [-12, 12], delayLowCut: [20, 800], delayDuck: [0, 100], delayRate: [0.1, 5], modRate: [0.1, 10], modDepth: [0, 100], modMix: [0, 100], modFb: [0, 90], modType: [0, 8], delayType: [0, 5], reverbType: [0, 5], reverbLowCut: [20, 800], reverbDuck: [0, 100], reverbMod: [0, 100], reverbShimmer: [0, 100], pedalMix: [0, 100], pedal2Mix: [0, 100], pedal3Mix: [0, 100], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
   delayMs: [60, 1200], delayFb: [0, 90], delayMix: [0, 100], delayTone: [1.5, 10], delayMod: [0, 100],
   reverbDecay: [0.5, 12], reverbMix: [0, 100], reverbPre: [0, 100], reverbTone: [1.5, 12],
 };
@@ -160,7 +190,7 @@ function setMaster(v) { master = v; sv('cuberig.lt.master', v); send({ cmd: 'set
 function loadScenes() {
   const sc = ld('cuberig.lt.scenes', null);
   if (sc && Array.isArray(sc.list) && sc.list.length >= SCENE_N && sc.list.length % SCENE_N === 0) {
-    sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; x.order = withMod(x.order); if (!validOrder(x.order)) x.order = [...MOVABLE]; });
+    sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; if (!x.p.noMod) x.order = withMod(x.order); if (!validOrder(x.order)) x.order = [...MOVABLE]; });
     sc.active = Math.min(sc.list.length - 1, Math.max(0, sc.active | 0));
     // Cada banco tiene su Escena 1, 2 y 3 (antes se numeraban seguidas: 4, 5, 6…).
     sc.list.forEach((x, i) => { if (/^Escena \d+$/.test(x.name)) x.name = `Escena ${(i % SCENE_N) + 1}`; });
@@ -832,6 +862,48 @@ async function placeNam(key, name, { slot = null, at = null } = {}) {
   await useNamKey(slot, key, name);
 }
 // Quita un pedal de la cadena (el primero se queda como hueco vacío, para soltar modelos en él).
+// Clic derecho en un bloque: quitarlo de la cadena (pedales y Mod), encenderlo o apagarlo, o elegir otro.
+function removeFromChain(id) {
+  if (id === 'mod') {
+    S.p.modOn = false; S.p.noMod = true; saveP(); S.order = S.order.filter((x) => x !== 'mod');
+    send({ cmd: 'set', modOn: false, order: S.order }); if (S.sel === 'mod') S.sel = 'amp';
+    saveScenes(); paintChain(); renderDetail(); paintLib(); return;
+  }
+  S[id] = null; S.order = S.order.filter((x) => x !== id);
+  send({ cmd: 'use', [id]: null }); send({ cmd: 'set', order: S.order });
+  if (S.sel === id) S.sel = 'amp';
+  saveScenes(); prune(); paintChain(); renderDetail(); paintLib();
+}
+function chainMenu(e) {
+  const b = e.target.closest('[data-fx]'); if (!b || S.mode !== 'laptop') return;
+  const id = b.dataset.fx, blk = BLOCKS.find((x) => x.id === id); if (!blk || id === 'out') return;
+  e.preventDefault();
+  document.querySelector('.ctx-menu')?.remove();
+  const canRemove = isPedal(id) || id === 'mod';
+  const canToggle = id !== 'eq' && (!NAM_SLOTS.includes(id) || S[id]) && (id !== 'cab' || S.cab);
+  const tab = tabOfBlock(id);
+  const items = [
+    canToggle ? `<button type="button" data-ctx="toggle">${icon('power')}<span>${isOn(blk) ? 'Apagar' : 'Encender'}</span></button>` : '',
+    tab ? `<button type="button" data-ctx="lib">${icon('library')}<span>${FX_TABS.includes(id) ? 'Presets en la biblioteca' : S[id] || (id === 'cab' && S.cab) ? 'Cambiar en la biblioteca' : 'Elegir en la biblioteca'}</span></button>` : '',
+    canRemove ? `<hr><button type="button" class="danger" data-ctx="remove">${icon('trash')}<span>Quitar de la cadena</span></button>` : '',
+  ].join('');
+  if (!items) return;
+  const m = document.createElement('div'); m.className = 'menu menu-icons ctx-menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = `<p class="menu-label">${esc(blk.name)}${S[id]?.name ? ' · ' + esc(shortName(S[id])) : ''}</p>${items}`;
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + 'px';
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc1, true); };
+  const away = (ev) => { if (!m.contains(ev.target)) close(); };
+  const esc1 = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+  setTimeout(() => { document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc1, true); });
+  m.addEventListener('click', (ev) => {
+    const a = ev.target.closest('[data-ctx]')?.dataset.ctx; if (!a) return; close();
+    if (a === 'toggle') toggle(id);
+    else if (a === 'lib') openLib(true, id);
+    else if (a === 'remove') removeFromChain(id);
+  });
+}
 function removePedal(slot) {
   S[slot] = null;
   if (slot !== 'pedal') { S.order = S.order.filter((x) => x !== slot); send({ cmd: 'set', order: S.order }); }
@@ -1631,6 +1703,7 @@ export function initLaptop({ toast: t }) {
     if (!LIB.open && ((NAM_SLOTS.includes(id) && !S[id]) || (id === 'cab' && !S.cab))) openLib(true, id); else syncLibTab();
   });
   initDrag($('#lt-chain'));
+  $('#lt-chain').addEventListener('contextmenu', chainMenu);
   initLib();
   initScenes();
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));

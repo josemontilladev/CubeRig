@@ -1,3 +1,7 @@
+- Más efectos: en Modulación llegan rotativo (altavoz giratorio), uni-vibe, trémolo armónico y auto-wah; en Delay, reverso y lo-fi; en Reverb, gated (la de los 80) y ambiente.
+- Unos 25 presets nuevos en la biblioteca para esos efectos (rotativo lento y rápido, uni-vibe, auto-wah funk, delay reverso, lo-fi roto, gated 80s, ambiente infinito…).
+- Clic derecho en un bloque de la cadena: encenderlo o apagarlo, abrir la biblioteca para cambiarlo y, en los pedales y en Mod, «Quitar de la cadena». Mod vuelve a aparecer al elegir un preset de modulación.
+
 - Biblioteca más completa y ordenada: secciones de Pedales, Modulación, Delay, Reverb, Amplis e IR de gabinete. Modulación, Delay y Reverb traen presets listos (chorus 80s, flanger, trémolo de ampli, slapback, corchea con puntillo, muelle surf, shimmer, catedral…): al tocar uno se pone en su bloque y se enciende. En cada uno de esos bloques, «Presets» abre la biblioteca.
 - Nueva sección «Añadir archivos» dentro de la biblioteca: arrastra modelos .nam, IR .wav o el ZIP de TONE3000, o elígelos con «Elegir archivos…». Desde ahí también se busca en TONE3000 y se abre la carpeta de sonidos.
 - Al tocar un hueco vacío de la cadena (pedal, ampli o gabinete) se abre la biblioteca para elegir qué poner. «Cambiar pedal», «Cambiar ampli» y «Cambiar IR» también la abren.

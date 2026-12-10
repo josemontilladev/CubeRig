@@ -139,14 +139,17 @@ struct TapeDelay {
   std::vector<float> buf = std::vector<float>(N, 0.0f);
   int w = 0;
   float tSm = 0.38f * (float)SR;      // tiempo suavizado (muestras): al cambiarlo se desliza, como una cinta
-  float lfo = 0, send = 0;
+  float lfo = 0, send = 0, rph = 0;
   OnePole lp, lp2; float hpZ = 0;
   TapeDelay() { lp2.setHz(3200); }
-  // Tipo: 0 cinta, 1 analógico (oscuro y saturado), 2 digital (limpio y estable), 3 modulado (vaivén amplio).
+  // Tipo: 0 cinta, 1 analógico (oscuro y saturado), 2 digital (limpio y estable), 3 modulado (vaivén amplio),
+  // 4 reverso (cada trozo suena al revés) y 5 lo-fi (estrecho y granuloso, como una radio vieja).
   inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod, float rateHz = 0.55f, int type = 0) {
     if (type == 1) { toneHz = std::min(toneHz, 2800.0f); mod *= 0.6f; }
     else if (type == 2) { mod *= 0.08f; }
     else if (type == 3) { mod = mod * 2.6f + 0.15f; }
+    else if (type == 4) { mod *= 0.1f; }
+    else if (type == 5) { toneHz = std::min(toneHz, 2300.0f); mod = mod * 1.4f + 0.1f; }
     const float target = std::clamp(timeS, 0.02f, 2.5f) * (float)SR;
     tSm += (target - tSm) * 0.00012f;   // ~170 ms
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
@@ -155,11 +158,23 @@ struct TapeDelay {
     float rp = (float)w - d; while (rp < 0) rp += N;
     int i0 = (int)rp; float fr = rp - i0;
     float y = buf[i0 & (N - 1)] * (1 - fr) + buf[(i0 + 1) & (N - 1)] * fr;
+    if (type == 4) {
+      // Dos lecturas que retroceden con ventanas de Hann cruzadas: suma constante, sin chasquidos.
+      const float L = std::min(tSm, (float)(N / 2 - 64)); rph += 1.0f; if (rph >= L) rph -= L;
+      y = 0;
+      for (int t = 0; t < 2; t++) {
+        float p = rph + t * L * 0.5f; if (p >= L) p -= L;
+        float q = (float)w - 1.0f - 2.0f * p; while (q < 0) q += N;
+        const int j = (int)q; const float fj = q - j, wv = std::sin((float)PI * p / L);
+        y += (buf[j & (N - 1)] * (1 - fj) + buf[(j + 1) & (N - 1)] * fj) * wv * wv;
+      }
+    }
     // Repeticiones: más oscuras cada vuelta (paso bajo), sin graves que embarren y saturación suave.
     lp.setHz(type == 2 ? toneHz * 1.8f : toneHz);
     float f = lp.run(y);
     if (type == 1) f = lp2.run(f);
-    hpZ += 0.016f * (f - hpZ); f -= hpZ;
+    hpZ += (type == 5 ? 0.07f : 0.016f) * (f - hpZ); f -= hpZ;
+    if (type == 5) { f = std::round(std::tanh(f * 8.0f) * 20.0f) / 160.0f; y = std::tanh(y * 3.0f) / 3.0f; }
     float in;
     if (type == 2) in = x * send + f * fb;
     else if (type == 1) in = x * send + std::tanh(f * fb * 1.7f) / 1.6f;
@@ -184,11 +199,14 @@ struct HallReverb {
   std::vector<float> pre = std::vector<float>(8192, 0.0f); int pw = 0;
   Allpass ap[4] = {Allpass(142, 0.7f), Allpass(107, 0.7f), Allpass(379, 0.65f), Allpass(277, 0.65f)};
   float lastDecay = -1, lastTone = -1, send = 0, lfo = 0, lfo2 = 0, shFb = 0;
-  // Tipo: 0 hall, 1 sala (líneas cortas), 2 plate (denso y brillante), 3 muelle (corto, con dispersión).
+  // Tipo: 0 hall, 1 sala (líneas cortas), 2 plate (denso y brillante), 3 muelle (corto, con dispersión),
+  // 4 gated (cola cortada en seco, de los 80) y 5 ambiente (la cola crece poco a poco, como un pad).
   int type = 0, rl[L] = {0}; float scl = 1.0f;
   Allpass disp[10] = {Allpass(3, 0.6f), Allpass(4, 0.6f), Allpass(3, 0.6f), Allpass(5, 0.6f), Allpass(4, 0.6f),
                       Allpass(3, 0.6f), Allpass(5, 0.6f), Allpass(4, 0.6f), Allpass(3, 0.6f), Allpass(4, 0.6f)};
   OnePole springLp;
+  Allpass bloom[5] = {Allpass(1801, 0.62f), Allpass(2311, 0.62f), Allpass(2953, 0.6f), Allpass(3593, 0.6f), Allpass(4271, 0.58f)};
+  float gEnv = 0, gG = 0; int gSince = 1 << 30;
   // Shimmer: transpositor de octava (dos lecturas a doble velocidad con ventanas cruzadas) realimentado.
   static constexpr int SHN = 8192; std::vector<float> shb = std::vector<float>(SHN, 0.0f); int shw = 0; float shPh = 0;
   OnePole shLp; float shHpZ = 0;
@@ -207,14 +225,14 @@ struct HallReverb {
   }
   HallReverb() { for (int k = 0; k < L; k++) { line[k].assign(len[k] + 64, 0.0f); rl[k] = len[k]; } shLp.setHz(5000); springLp.setHz(4200); }
   inline float run(float x, bool on, float decayS, float preMs, float toneHz, float mod = 0.3f, float shim = 0.0f, int ty = 0) {
-    ty = std::clamp(ty, 0, 3);
+    ty = std::clamp(ty, 0, 5);
     if (ty != type) {
       type = ty; lastDecay = -1; lastTone = -1;
-      const float sc[4] = {1.0f, 0.34f, 0.58f, 0.22f};
+      const float sc[6] = {1.0f, 0.34f, 0.58f, 0.22f, 0.5f, 1.0f};
       scl = sc[ty]; for (int k = 0; k < L; k++) rl[k] = std::max(40, (int)(len[k] * sc[ty]) | 1);
       const float g = ty == 2 ? 0.76f : 0.7f; for (int a = 0; a < 2; a++) ap[a].g = g;
     }
-    if (decayS != lastDecay) { lastDecay = decayS; float T = std::clamp(decayS, 0.2f, 20.0f); if (ty == 1) T = std::min(T, 2.5f); else if (ty == 3) T = std::min(T, 4.0f);
+    if (decayS != lastDecay) { lastDecay = decayS; float T = std::clamp(decayS, 0.2f, 20.0f); if (ty == 1) T = std::min(T, 2.5f); else if (ty == 3) T = std::min(T, 4.0f); else if (ty == 4) T = 2.5f;
       for (int k = 0; k < L; k++) gain[k] = std::pow(10.0f, -3.0f * rl[k] / (T * (float)SR)); }
     if (toneHz != lastTone) { lastTone = toneHz; const float th = std::min(toneHz * (ty == 2 ? 1.4f : 1.0f) / std::sqrt(scl), 16000.0f); for (int k = 0; k < L; k++) damp[k].setHz(th); }
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
@@ -223,6 +241,7 @@ struct HallReverb {
     // Shimmer: la cola transpuesta una octava vuelve a entrar (sin graves y con agudos suaves).
     if (shim > 0.001f) { float sh = shLp.run(octave(shFb)); shHpZ += (sh - shHpZ) * 0.05f; sh -= shHpZ; in += sh * shim * 0.6f; }
     for (auto& a : ap) in = a.run(in);
+    if (ty == 5) for (auto& a : bloom) in = a.run(in);
     // Lectura (dos líneas con un leve vaivén para que la cola no suene metálica).
     lfo += 2 * (float)PI * 0.3f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
     lfo2 += 2 * (float)PI * 0.47f / (float)SR; if (lfo2 > 2 * (float)PI) lfo2 -= 2 * (float)PI;
@@ -248,6 +267,14 @@ struct HallReverb {
     }
     shFb = out * 0.5f;
     if (ty == 3) { for (auto& a : disp) out = a.run(out); out = springLp.run(out) * 1.1f; }
+    else if (ty == 4) {
+      // Puerta: abierta mientras llega señal y «Duración» × 0,12 s después (0,06–1,4 s); luego cierra en 8 ms.
+      const float ax = std::fabs(x) * send; gEnv += (ax - gEnv) * (ax > gEnv ? 0.05f : 0.0005f);
+      if (gEnv > 0.004f) gSince = 0; else if (gSince < (1 << 30)) gSince++;
+      const float hold = std::clamp(decayS * 0.12f, 0.06f, 1.4f) * (float)SR;
+      gG += ((gSince < hold ? 1.0f : 0.0f) - gG) * (gSince < hold ? 0.02f : 0.0026f);
+      out *= gG * 1.3f;
+    }
     else if (ty == 1) out *= 1.25f;
     return out * 1.0f;
   }
@@ -257,7 +284,7 @@ struct HallReverb {
 struct ModFx {
   static constexpr int N = 4096;
   std::vector<float> buf = std::vector<float>(N, 0.0f); int w = 0;
-  float ph = 0, s = 0, fbZ = 0, apZ[6] = {0}, apX[6] = {0};
+  float ph = 0, ph2 = 0, s = 0, fbZ = 0, apZ[6] = {0}, apX[6] = {0}, xLp = 0, env = 0, svL = 0, svB = 0, rotA = 0;
   inline float tap(float dS) { float rp = (float)w - dS; while (rp < 0) rp += N; int i0 = (int)rp; float fr = rp - i0; return buf[i0 & (N - 1)] * (1 - fr) + buf[(i0 + 1) & (N - 1)] * fr; }
   inline float run(float x, bool on, int type, float rateHz, float depth, float mix, float fb) {
     s += ((on ? 1.0f : 0.0f) - s) * 0.002f;
@@ -279,7 +306,36 @@ struct ModFx {
                 y = x * (1 - 0.5f * mix) + v * 0.5f * mix; break; }
       case 3: { buf[w] = x; const float sq = std::tanh(l * 2.5f) / std::tanh(2.5f);   // seno algo cuadrado, como un ampli
                 const float g = 1 - depth * (0.5f + 0.5f * sq); y = x * (1 - mix) + x * g * mix; break; }
-      default: { buf[w] = x; const float wet = tap((5.0f + depth * 3.0f * l) * ms); y = x * (1 - mix) + wet * mix; break; }
+      case 4: { buf[w] = x; const float wet = tap((5.0f + depth * 3.0f * l) * ms); y = x * (1 - mix) + wet * mix; break; }
+      case 5: {   // Rotativo: bocina (agudos) con efecto Doppler y volumen que gira; tambor (graves) más lento.
+        buf[w] = x; xLp += 0.075f * (x - xLp);
+        ph2 += 2 * (float)PI * std::clamp(rateHz, 0.05f, 12.0f) * 0.86f / (float)SR; if (ph2 > 2 * (float)PI) ph2 -= 2 * (float)PI;
+        const float hp = tap((1.4f + depth * 1.1f * (0.5f + 0.5f * l)) * ms) - xLp * 1.0f;
+        const float horn = hp * (1 - 0.45f * depth * (0.5f + 0.5f * std::cos(ph)));
+        const float drum = xLp * (1 - 0.3f * depth * (0.5f + 0.5f * std::sin(ph2)));
+        y = x * (1 - mix) + (horn + drum) * mix; break; }
+      case 6: {   // Uni-vibe: cuatro etapas desfasadas a distinta frecuencia, con un vaivén de bombilla (asimétrico).
+        buf[w] = x; const float sh = u * u * (3 - 2 * u), m4[4] = {1.0f, 2.6f, 6.0f, 14.0f};
+        float v = x;
+        for (int k = 0; k < 4; k++) {
+          const float fc = 90.0f * m4[k] * std::pow(2.0f, depth * 2.4f * sh);
+          const float t = std::tan((float)PI * std::min(fc, 12000.0f) / (float)SR), c = (t - 1) / (t + 1);
+          const float o = c * v + apX[k] - c * apZ[k]; apX[k] = v; apZ[k] = o; v = o;
+        }
+        y = x * (1 - 0.5f * mix) + v * 0.5f * mix; break; }
+      case 7: {   // Trémolo armónico: graves y agudos laten a destiempo.
+        buf[w] = x; xLp += 0.09f * (x - xLp); const float hi = x - xLp;
+        const float gl = 1 - depth * (0.5f + 0.5f * l), gh = 1 - depth * (0.5f - 0.5f * l);
+        y = x * (1 - mix) + (xLp * gl + hi * gh) * mix * 1.15f; break; }
+      default: {  // Auto-wah: un filtro que se abre con la fuerza de la púa.
+        buf[w] = x; const float ax = std::fabs(x);
+        env += (ax - env) * (ax > env ? 0.02f : 0.0006f);
+        const float e = std::clamp(env * (6.0f + depth * 60.0f), 0.0f, 1.0f);
+        const float fc = 280.0f * std::pow(2.0f, e * 3.6f), f1 = 2 * std::sin((float)PI * std::min(fc, 6000.0f) / (float)SR);
+        const float q = 1.0f / (1.2f + std::clamp(fb, 0.0f, 0.9f) * 7.0f);
+        const float hp = x - svL - q * svB; svB += f1 * hp; svL += f1 * svB;
+        if (!std::isfinite(svB) || !std::isfinite(svL)) { svB = 0; svL = 0; }
+        y = x * (1 - mix) + svB * std::pow(q, 0.75f) * 2.4f * mix; break; }
     }
     w = (w + 1) & (N - 1);
     return x + (y - x) * s;
@@ -596,7 +652,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
         }
         break;
       case 6: {
-        const bool mOn = E.p.modOn.load(); const int mt = std::clamp((int)std::lround(E.p.modType.load()), 0, 4);
+        const bool mOn = E.p.modOn.load(); const int mt = std::clamp((int)std::lround(E.p.modType.load()), 0, 8);
         const float mr = E.p.modRate.load(), md = std::clamp(E.p.modDepth.load(), 0.0f, 100.0f) * 0.01f;
         const float mm = std::clamp(E.p.modMix.load(), 0.0f, 100.0f) * 0.01f, mf = std::clamp(E.p.modFb.load(), -90.0f, 90.0f) * 0.01f;
         for (int i = 0; i < n; i++) cur[i] = E.mod.run((float)cur[i], mOn, mt, mr, md, mm, mf);
@@ -623,7 +679,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   if (dLc != E.dlyHpHz) { E.dlyHpHz = dLc; E.dlyHp.set("hp", dLc, 0.707, 0); }
   if (rLc != E.revHpHz) { E.revHpHz = rLc; E.revHp.set("hp", rLc, 0.707, 0); }
   const float dDuck = std::clamp(E.p.delayDuck.load(), 0.0f, 100.0f) * 0.01f, rDuck = std::clamp(E.p.reverbDuck.load(), 0.0f, 100.0f) * 0.01f, dRate = E.p.delayRate.load();
-  const int dType = std::clamp((int)std::lround(E.p.delayType.load()), 0, 3), rType = std::clamp((int)std::lround(E.p.reverbType.load()), 0, 3);
+  const int dType = std::clamp((int)std::lround(E.p.delayType.load()), 0, 5), rType = std::clamp((int)std::lround(E.p.reverbType.load()), 0, 5);
   const float duA = 1 - std::exp(-1.0f / (0.005f * (float)SR)), duR = 1 - std::exp(-1.0f / (0.35f * (float)SR));
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];

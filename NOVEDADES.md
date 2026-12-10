@@ -1,3 +1,8 @@
+- Biblioteca más completa y ordenada: secciones de Pedales, Modulación, Delay, Reverb, Amplis e IR de gabinete. Modulación, Delay y Reverb traen presets listos (chorus 80s, flanger, trémolo de ampli, slapback, corchea con puntillo, muelle surf, shimmer, catedral…): al tocar uno se pone en su bloque y se enciende. En cada uno de esos bloques, «Presets» abre la biblioteca.
+- Nueva sección «Añadir archivos» dentro de la biblioteca: arrastra modelos .nam, IR .wav o el ZIP de TONE3000, o elígelos con «Elegir archivos…». Desde ahí también se busca en TONE3000 y se abre la carpeta de sonidos.
+- Al tocar un hueco vacío de la cadena (pedal, ampli o gabinete) se abre la biblioteca para elegir qué poner. «Cambiar pedal», «Cambiar ampli» y «Cambiar IR» también la abren.
+- Pedales: nueva sección de compresores, y más nombres reconocidos para ordenar boost, overdrive, distorsión y fuzz.
+
 - Bloque Mod nuevo en el modo portátil: chorus, flanger, phaser, trémolo o vibrato, con velocidad, profundidad y mezcla (y realimentación en flanger y phaser). Se puede arrastrar: después del ampli suena como en el loop de efectos, antes como un pedal.
 - Delay con cuatro tipos: cinta, analógico (más oscuro y saturado), digital (limpio) y modulado.
 - Reverb con cuatro tipos: hall, sala, plate y muelle.

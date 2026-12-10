@@ -1053,3 +1053,26 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 /* Tipo de modulación, delay o reverb: una fila de opciones encima de las perillas. */
 .detail-ctl .type-seg { align-self: flex-start; margin-bottom: clamp(6px, .7vw, 12px); }
 .detail-ctl .type-seg .chip { font-weight: 400; }
+
+/* Biblioteca: sección «Añadir archivos» y presets de efectos */
+.lb-hr { flex: none; width: calc(100% - 16px); margin: 8px auto; border: 0; border-top: 1px solid var(--line); }
+.lb-cat-add .ic { color: #5fd3c7; }
+.lb-addbtn { flex: none; height: 32px; }
+.lb-import { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-content: start; gap: 16px; padding: 18px 20px; }
+.lb-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 190px; padding: 22px 26px; border-radius: 14px; border: 1.5px dashed var(--line2); background: rgba(0, 0, 0, .18); text-align: center; transition: border-color .12s, background .12s; }
+.lb-drop.over { border-color: #5fd3c7; background: rgba(95, 211, 199, .08); }
+.lb-drop > .ic { width: 26px; height: 26px; color: #5fd3c7; }
+.lb-drop b { font: 600 15px var(--display); }
+.lb-drop span { max-width: 380px; color: var(--dim2); font-size: 12.5px; line-height: 1.5; }
+.lb-drop .btn { margin-top: 6px; }
+.lb-import-more { display: flex; flex-direction: column; gap: 8px; }
+.lb-imp-row { display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .025); color: var(--text); text-align: left; cursor: pointer; }
+.lb-imp-row:hover { background: rgba(255, 255, 255, .055); border-color: var(--line2); }
+.lb-imp-row > .ic { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--dim); }
+.lb-imp-row .t3k { height: 14px; flex: none; margin-top: 3px; }
+.lb-imp-row span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lb-imp-row b { font-size: 13.5px; font-weight: 500; }
+.lb-imp-row small { color: var(--dim2); font-size: 12px; line-height: 1.45; }
+.lb-fx .la-stomp em { top: 34px; font-weight: 600; }
+.info-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 900px) { .lb-import { grid-template-columns: 1fr; } }

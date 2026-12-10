@@ -54,6 +54,59 @@ const MOD_TYPES = [['Chorus', { modRate: 0.8, modDepth: 45, modMix: 50, modFb: 0
   ['Phaser', { modRate: 0.5, modDepth: 60, modMix: 50, modFb: 40 }], ['Trémolo', { modRate: 4.5, modDepth: 50, modMix: 100, modFb: 0 }], ['Vibrato', { modRate: 5, modDepth: 30, modMix: 100, modFb: 0 }]];
 const DELAY_TYPES = ['Cinta', 'Analógico', 'Digital', 'Modulado'];
 const REVERB_TYPES = ['Hall', 'Sala', 'Plate', 'Muelle'];
+// Presets de los efectos propios, para probar desde la biblioteca: [nombre, descripción, ajustes].
+const FX_PRESETS = {
+  mod: [
+    ['Chorus suave', 'Ensancha los limpios sin notarse', { modType: 0, modRate: 0.6, modDepth: 35, modMix: 40, modFb: 0 }],
+    ['Chorus 80s', 'Brillante y amplio, de los ochenta', { modType: 0, modRate: 1.1, modDepth: 60, modMix: 55, modFb: 0 }],
+    ['Chorus profundo', 'Lento y marcado, casi un vibrato', { modType: 0, modRate: 0.35, modDepth: 90, modMix: 60, modFb: 0 }],
+    ['Flanger lento', 'Barrido suave tipo avión', { modType: 1, modRate: 0.15, modDepth: 70, modMix: 50, modFb: 50 }],
+    ['Flanger metálico', 'Mucha realimentación, muy marcado', { modType: 1, modRate: 0.3, modDepth: 85, modMix: 55, modFb: 80 }],
+    ['Flanger sutil', 'Movimiento ligero para riffs', { modType: 1, modRate: 0.5, modDepth: 40, modMix: 35, modFb: 25 }],
+    ['Phaser clásico', 'Un solo mando, el de toda la vida', { modType: 2, modRate: 0.5, modDepth: 60, modMix: 50, modFb: 20 }],
+    ['Phaser lento', 'Barrido largo para ambientes', { modType: 2, modRate: 0.18, modDepth: 80, modMix: 50, modFb: 45 }],
+    ['Phaser rápido', 'Funk y rasgueos con movimiento', { modType: 2, modRate: 3.5, modDepth: 55, modMix: 50, modFb: 30 }],
+    ['Trémolo de ampli', 'Como el de un combo clásico', { modType: 3, modRate: 4.5, modDepth: 50, modMix: 100, modFb: 0 }],
+    ['Trémolo lento', 'Pulso amplio para baladas', { modType: 3, modRate: 2.2, modDepth: 70, modMix: 100, modFb: 0 }],
+    ['Trémolo cortado', 'Rápido y profundo, casi un corte', { modType: 3, modRate: 8, modDepth: 95, modMix: 100, modFb: 0 }],
+    ['Vibrato suave', 'Afinación que ondula un poco', { modType: 4, modRate: 4.5, modDepth: 25, modMix: 100, modFb: 0 }],
+    ['Vibrato marcado', 'Ondulación clara, sonido antiguo', { modType: 4, modRate: 6, modDepth: 55, modMix: 100, modFb: 0 }],
+  ],
+  delay: [
+    ['Slapback', 'Un rebote corto, rockabilly y country', { delayType: 2, delayMs: 110, delayFb: 5, delayMix: 30, delayTone: 6, delayMod: 0, delayLowCut: 120 }],
+    ['Cinta clásica', 'Repeticiones que se oscurecen', { delayType: 0, delayMs: 380, delayFb: 30, delayMix: 25, delayTone: 4.5, delayMod: 20, delayLowCut: 150 }],
+    ['Eco de cinta', 'Más repeticiones y vaivén', { delayType: 0, delayMs: 480, delayFb: 50, delayMix: 30, delayTone: 3.5, delayMod: 35, delayLowCut: 200 }],
+    ['Analógico cálido', 'Oscuro y redondo, se funde con la nota', { delayType: 1, delayMs: 420, delayFb: 35, delayMix: 25, delayTone: 3, delayMod: 15, delayLowCut: 150 }],
+    ['Analógico corto', 'Engorda los solos', { delayType: 1, delayMs: 220, delayFb: 25, delayMix: 22, delayTone: 3, delayMod: 10, delayLowCut: 150 }],
+    ['Digital limpio', 'Repeticiones claras e iguales', { delayType: 2, delayMs: 500, delayFb: 30, delayMix: 22, delayTone: 8, delayMod: 0, delayLowCut: 200 }],
+    ['Corchea con puntillo', 'El de worship, a 120 BPM', { delayType: 2, delayMs: 375, delaySub: 0.75, delayFb: 35, delayMix: 28, delayTone: 6, delayMod: 10, delayLowCut: 300, delayDuck: 40 }],
+    ['Ambiente modulado', 'Largo, con chorus en las repeticiones', { delayType: 3, delayMs: 650, delayFb: 50, delayMix: 30, delayTone: 5, delayMod: 40, delayLowCut: 300, delayDuck: 30 }],
+    ['Repeticiones infinitas', 'Se acumulan casi sin fin', { delayType: 0, delayMs: 550, delayFb: 82, delayMix: 30, delayTone: 3.5, delayMod: 30, delayLowCut: 250 }],
+  ],
+  reverb: [
+    ['Sala pequeña', 'Un poco de aire, muy natural', { reverbType: 1, reverbDecay: 0.8, reverbMix: 20, reverbPre: 5, reverbTone: 6, reverbShimmer: 0 }],
+    ['Sala grande', 'Como tocar en un local', { reverbType: 1, reverbDecay: 1.8, reverbMix: 25, reverbPre: 15, reverbTone: 6, reverbShimmer: 0 }],
+    ['Hall', 'Amplia y suave', { reverbType: 0, reverbDecay: 2.8, reverbMix: 25, reverbPre: 20, reverbTone: 6, reverbShimmer: 0 }],
+    ['Hall largo', 'Ambientes y pads', { reverbType: 0, reverbDecay: 6.5, reverbMix: 35, reverbPre: 40, reverbTone: 6.5, reverbMod: 45, reverbShimmer: 0 }],
+    ['Plate brillante', 'Densa y clara, de estudio', { reverbType: 2, reverbDecay: 2, reverbMix: 22, reverbPre: 10, reverbTone: 8, reverbShimmer: 0 }],
+    ['Plate oscura', 'Densa y cálida', { reverbType: 2, reverbDecay: 2.6, reverbMix: 25, reverbPre: 15, reverbTone: 4, reverbShimmer: 0 }],
+    ['Muelle de ampli', 'La de los combos clásicos', { reverbType: 3, reverbDecay: 2, reverbMix: 25, reverbPre: 0, reverbTone: 5, reverbShimmer: 0 }],
+    ['Muelle surf', 'Mucho muelle, para surf', { reverbType: 3, reverbDecay: 3, reverbMix: 45, reverbPre: 0, reverbTone: 6, reverbShimmer: 0 }],
+    ['Shimmer', 'Cola una octava arriba', { reverbType: 0, reverbDecay: 7, reverbMix: 35, reverbPre: 40, reverbTone: 7, reverbMod: 45, reverbShimmer: 40 }],
+    ['Catedral', 'Enorme, para notas largas', { reverbType: 0, reverbDecay: 11, reverbMix: 40, reverbPre: 60, reverbTone: 5.5, reverbMod: 40, reverbShimmer: 0 }],
+  ],
+};
+const FX_TYPE_KEY = { mod: 'modType', delay: 'delayType', reverb: 'reverbType' };
+const FX_TABS = Object.keys(FX_PRESETS);
+const fxPresetOn = (tab, p) => S.p[tab + 'On'] && Object.entries(p).every(([k, v]) => S.p[k] === v);
+function applyFxPreset(tab, i) {
+  const [name, , p] = FX_PRESETS[tab][i]; if (S.mode !== 'laptop') setMode('laptop');
+  Object.assign(S.p, p, { [tab + 'On']: true }); saveP(); send({ cmd: 'set', ...p, [tab + 'On']: true });
+  S.sel = tab; paintChain(); renderDetail(); paintLib();
+  toast(`${name} → ${BLOCKS.find((b) => b.id === tab).name} · ${sceneLabel(S.sc.active)}`);
+}
+// Pestaña de la biblioteca que corresponde a un bloque de la cadena.
+const tabOfBlock = (id) => (isPedal(id) ? 'pedal' : id === 'amp' ? 'amp' : id === 'cab' ? 'ir' : FX_TABS.includes(id) ? id : null);
 
 // Bloques que se pueden reordenar (la entrada va siempre primero).
 // Hasta 3 pedales NAM («pedal», «pedal2», «pedal3»); el ampli, el gabinete y el EQ están siempre.
@@ -569,8 +622,7 @@ async function useIrKey(key, name) {
 }
 const STORE = { pedal: 'https://www.tone3000.com/search?gear=pedal', amp: 'https://www.tone3000.com/search?gear=amp', ir: 'https://www.tone3000.com/search?gear=ir', home: 'https://www.tone3000.com/' };
 const openStore = (what) => (E?.openStore ? E.openStore(STORE[what] || STORE.home) : window.open(STORE[what] || STORE.home));
-// Menú «Biblioteca…»: lo descargado y lo cargado antes, del tipo que toca.
-function libButton(slot) { return `<button type="button" class="btn btn-text" data-lib="${slot}" title="Elegir en la biblioteca">${icon('library')}Biblioteca</button>`; }
+
 // Aviso de descargas: cada archivo que llega de la tienda con botones para usarlo ya.
 const DL = { items: [] };
 function paintDownloads() {
@@ -617,6 +669,10 @@ E?.onStoreWav?.(async ({ file, name }) => {
   } catch (err) { dlAdd({ name, error: 'IR no válida: ' + err.message, file: name }); }
 });
 
+function pickFiles(accept, fn) {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = true;
+  i.onchange = () => { if (i.files?.length) fn([...i.files]); }; i.click();
+}
 function pickFile(accept, fn) {
   const i = document.createElement('input'); i.type = 'file'; i.accept = accept;
   i.onchange = () => { const f = i.files?.[0]; if (f) fn(f); }; i.click();
@@ -801,22 +857,27 @@ const TONE_TXT = { clean: 'Limpio', crunch: 'Crunch', overdrive: 'Overdrive', hi
 // Tipo de cada modelo para ordenar la biblioteca por secciones. Casi ningún NAM trae su tipo, así que se deduce
 // del nombre y del equipo; lo que no encaja va a «Otros».
 const LIB_TYPES = {
-  pedal: [['boost', 'Boost'], ['od', 'Overdrive'], ['dist', 'Distorsión'], ['fuzz', 'Fuzz'], ['other', 'Otros']],
+  pedal: [['boost', 'Boost'], ['od', 'Overdrive'], ['dist', 'Distorsión'], ['fuzz', 'Fuzz'], ['comp', 'Compresores'], ['other', 'Otros']],
   amp: [['clean', 'Limpios'], ['edge', 'Al romper'], ['crunch', 'Crunch'], ['hi', 'Alta ganancia'], ['other', 'Otros']],
   ir: [['1', 'Gabinetes 1x12'], ['2', 'Gabinetes 2x12'], ['4', 'Gabinetes 4x12'], ['0', 'Otros gabinetes']],
+  mod: MOD_TYPES.map((x, i) => [String(i), x[0]]),
+  delay: DELAY_TYPES.map((x, i) => [String(i), x]),
+  reverb: REVERB_TYPES.map((x, i) => [String(i), x]),
 };
 function libType(x) {
   if (x.kind === 'ir') { const n = cabSizeOf(x.name); return n >= 4 ? '4' : n >= 2 ? '2' : n ? '1' : '0'; }
   const t = `${x.name} ${x.gear || ''}`.toLowerCase(), tone = String(x.tone || '').toLowerCase();
   if (libGroup(x) === 'pedal' || (libGroup(x) === 'other' && /\b(od|ts|sd)-?\d|overdrive|drive|boost|fuzz|klon|maxon/.test(t))) {
+    if (/compres|dyna ?comp|sustainer/.test(t)) return 'comp';
     if (/fuzz|muff|bender|fuzz ?face/.test(t) || tone === 'fuzz') return 'fuzz';
-    if (/boost|fortin 33|\bep-?3\b|micro ?amp|treble/.test(t)) return 'boost';
-    if (/\bds-?1\b|distortion|distorsi|\brat\b|metal|\bmt-?2\b|\bhm-?2\b|\bslo\b|precision drive/.test(t) || /hi_?gain|high-gain/.test(tone)) return 'dist';
-    if (/overdrive|drive|\bod\b|\bod-?\d|\bts\d*\b|ts mini|screamer|klon|centaur|\bbb\b|bluesbreaker|plumes|\bsd-?1\b|808|timmy|badass|dirty tree|nightmare|805/.test(t)) return 'od';
+    if (/boost|fortin 33|\bep-?3\b|micro ?amp|treble|rangemaster/.test(t)) return 'boost';
+    if (/\bds-?1\b|distortion|distorsi|\brat\b|metal|\bmt-?2\b|\bhm-?2\b|\bslo\b|precision drive|ceres|vesta|\bos-?2\b|wendigo|grind|\brot\b|alta ganancia/.test(t) || /hi_?gain|high-gain/.test(tone)) return 'dist';
+    if (/overdrive|drive|\bod\b|\bod-?\d|\bts\d*\b|ts mini|screamer|klon|centaur|\bbb\b|bluesbreaker|plumes|\bsd-?1\b|808|timmy|badass|dirty tree|nightmare|805|\bbd-?2|morning glory|\bocd\b|king of tone|zen ?drive|jugendstil|preamp/.test(t)) return 'od';
     return libGroup(x) === 'pedal' ? 'other' : 'od';
   }
   const vol = /\bvol (\d+)/.exec(t); if (vol && !/dimed/.test(t)) { const v = +vol[1]; return v <= 15 ? 'clean' : v <= 35 ? 'edge' : 'crunch'; }
-  if (/\blead\b|hi-?gain|high gain|5153|5150|splawn|rockerverb|nightmare|\bg8\b|ch2 dimed|dimed - |canal 2 \(70s\)|bogner blue|\bod1\b|jcm900 · canal a g8|molecular/.test(t)) return 'hi';
+  if (/\bcrunch\b|media ganancia|ganancia media|jcm900 · canal a\b|puente mezcla/.test(t) && !/\blead\b/.test(t)) return 'crunch';
+  if (/\blead\b|hi-?gain|high gain|alta ganancia|suhr rl \+|6505|6534|\bjsx\b|\bxxx\b|king kong|countess|savage|e530|mark iv|mig50|jcm900 · canal b|con boost|al máximo con|5153|5150|splawn|rockerverb|nightmare|\bg8\b|ch2 dimed|dimed - |canal 2 \(70s\)|bogner blue|\bod1\b|jcm900 · canal a g8|molecular/.test(t)) return 'hi';
   if (/al romper|\bedge\b|breakup|empujado|poco (gain|drive)|casi limpio|vol (20|35)\b|tweed|mk-i|\bjon|\bg2\b/.test(t)) return 'edge';
   if (/crunch|drive|\bod\b|dimed|vol (50|70)\b|altrock|\bg[46]\b|klon|ts9|\b805\b|al máximo|top boost|fat/.test(t)) return 'crunch';
   if (/clean|limpio|normal|\bch ?1\b|canal 1|vibrato|twin|deluxe|cálido|brillante|medios|canal 2|vol 15\b|\bnt?r\b|\bscp\b|\bbal\b/.test(t)) return 'clean';
@@ -849,6 +910,7 @@ function libArt(x, tab) {
 // A qué bloque va lo que se toque (según la categoría y el bloque elegido en la cadena).
 function libTargetSlot() {
   if (S.mode !== 'laptop') return 'pdcab';
+  if (FX_TABS.includes(LIB.tab)) return LIB.tab;
   if (LIB.tab === 'ir') return 'cab';
   if (LIB.tab === 'amp') return 'amp';
   return isPedal(S.sel) && S.order.includes(S.sel) ? S.sel : null;   // null = pedal nuevo
@@ -858,6 +920,7 @@ function libTargetText() {
   if (t === 'pdcab') return 'Al tocar: se abre en el Cab de la pedalera para probarla';
   if (t === 'cab') return 'Al tocar: va al gabinete de esta escena';
   if (t === 'amp') return 'Al tocar: cambia el ampli de esta escena';
+  if (FX_TABS.includes(t)) return `Al tocar: se pone en el bloque ${BLOCKS.find((b) => b.id === t).name} de esta escena`;
   if (t) return `Al tocar: cambia ${BLOCKS.find((b) => b.id === t).name.toLowerCase()}${S[t] ? '' : ' (vacío)'}`;
   return 'Al tocar: añade un pedal a la cadena';
 }
@@ -865,30 +928,41 @@ function libTargetText() {
 function paintLib() {
   const p = $('#lib-panel'); if (!p || p.hidden) return;
   const laptop = S.mode === 'laptop';
-  if (!laptop) LIB.tab = 'ir';
+  if (!laptop && LIB.tab !== 'add') LIB.tab = 'ir';
+  const fxTab = FX_TABS.includes(LIB.tab), addTab = LIB.tab === 'add';
   const favs = new Set(LIB.list.filter((x) => x.star).map((x) => x.kind + x.key));
   const usedKey = (x) => (x.kind === 'nam' ? slotOfKey(x.key) : laptop && S.cab?.key === x.key ? 'cab' : null);
-  const base = LIB.list.filter((x) => inTab(x, LIB.tab));
+  const base = fxTab ? FX_PRESETS[LIB.tab].map(([name, desc, pr], i) => ({ fx: LIB.tab, i, name, desc, pr, ft: String(pr[FX_TYPE_KEY[LIB.tab]]) })) : addTab ? [] : LIB.list.filter((x) => inTab(x, LIB.tab));
+  const typeOf = (x) => (x.fx ? x.ft : libType(x));
   // Filtros de la columna izquierda (los de tipo de sonido solo si hay alguno).
-  const filters = [['all', 'Todos', base.length], ['star', 'Favoritos', base.filter((x) => favs.has(x.kind + x.key)).length]];
-  if (laptop) filters.push(['scene', 'En esta escena', base.filter(usedKey).length]);
-  for (const [t, l] of LIB_TYPES[LIB.tab]) { const n = base.filter((x) => libType(x) === t).length; if (n) filters.push(['type:' + t, l, n]); }
+  const filters = [['all', 'Todos', base.length]];
+  if (!fxTab) filters.push(['star', 'Favoritos', base.filter((x) => favs.has(x.kind + x.key)).length]);
+  if (laptop && !fxTab) filters.push(['scene', 'En esta escena', base.filter(usedKey).length]);
+  for (const [t, l] of LIB_TYPES[LIB.tab] || []) { const n = base.filter((x) => typeOf(x) === t).length; if (n) filters.push(['type:' + t, l, n]); }
   if (!filters.some((f) => f[0] === LIB.filt)) LIB.filt = 'all';
   const q = LIB.q.trim().toLowerCase();
   const pass = (x) => {
     const f = LIB.filt;
     if (f === 'star' && !favs.has(x.kind + x.key)) return false;
     if (f === 'scene' && !usedKey(x)) return false;
-    if (f.startsWith('type:') && libType(x) !== f.slice(5)) return false;
-    return !q || `${x.name} ${x.gear || ''} ${x.author || ''}`.toLowerCase().includes(q);
+    if (f.startsWith('type:') && typeOf(x) !== f.slice(5)) return false;
+    return !q || `${x.name} ${x.gear || ''} ${x.author || ''} ${x.desc || ''}`.toLowerCase().includes(q);
   };
-  const items = base.filter(pass).sort(LIB.sort === 'az' ? (a, b) => shortName({ name: a.name }).localeCompare(shortName({ name: b.name }), 'es') : (a, b) => (b.date || 0) - (a.date || 0));
-  const count = (t) => LIB.list.filter((x) => inTab(x, t)).length;
-  const cats = laptop ? [['pedal', 'Pedales', 'stomp'], ['amp', 'Amplis', 'amp'], ['ir', 'IR de gabinete', 'cab']] : [['ir', 'IR de gabinete', 'cab']];
-  const side = cats.map(([t, l, ic]) => `<button type="button" class="lb-cat${LIB.tab === t ? ' on' : ''}" data-lp-tab="${t}">${icon(ic)}<span>${l}</span><small>${count(t)}</small></button>
-      ${LIB.tab === t ? `<div class="lb-filters">${filters.map(([f, l, n]) => `<button type="button" class="${LIB.filt === f ? 'on' : ''}" data-lp-filt="${f}">${f === 'star' ? icon('star') : ''}<span>${l}</span><small>${n}</small></button>`).join('')}</div>` : ''}`).join('');
+  const items = base.filter(pass).sort(fxTab ? () => 0 : LIB.sort === 'az' ? (a, b) => shortName({ name: a.name }).localeCompare(shortName({ name: b.name }), 'es') : (a, b) => (b.date || 0) - (a.date || 0));
+  const count = (t) => (FX_PRESETS[t] ? FX_PRESETS[t].length : t === 'add' ? '' : LIB.list.filter((x) => inTab(x, t)).length);
+  const cats = [...(laptop ? [['pedal', 'Pedales', 'drive'], ['mod', 'Modulación', 'mod'], ['delay', 'Delay', 'delay'], ['reverb', 'Reverb', 'reverb'], ['amp', 'Amplis', 'amp'], ['ir', 'IR de gabinete', 'cab']] : [['ir', 'IR de gabinete', 'cab']]), ['add', 'Añadir archivos', 'plus']];
+  const side = cats.map(([t, l, ic]) => `${t === 'add' ? '<hr class="lb-hr">' : ''}<button type="button" class="lb-cat${LIB.tab === t ? ' on' : ''}${t === 'add' ? ' lb-cat-add' : ''}" data-lp-tab="${t}">${icon(ic)}<span>${l}</span><small>${count(t)}</small></button>
+      ${LIB.tab === t && t !== 'add' ? `<div class="lb-filters">${filters.map(([f, l, n]) => `<button type="button" class="${LIB.filt === f ? 'on' : ''}" data-lp-filt="${f}">${f === 'star' ? icon('star') : ''}<span>${l}</span><small>${n}</small></button>`).join('')}</div>` : ''}`).join('');
   const target = libTargetSlot();
+  const fxTile = (x) => {
+    const on = fxPresetOn(x.fx, x.pr), c = CAT[x.fx]?.color || '#888';
+    return `<div class="lb-tile lb-fx${on ? ' used sel' : ''}" role="button" tabindex="0" data-lp-fx="${x.i}" title="${esc(x.name)} · ${esc(x.desc)}">
+      <div class="lb-art"><span class="la la-stomp" style="--c:${c};--ink:#0b0b0c"><i class="led"></i><span class="lk"><i></i><i></i><i></i></span><em>${esc(x.name)}</em><i class="fsw"></i></span></div>
+      ${on ? `<span class="lb-in">${icon('check')}Sonando</span>` : ''}
+      <b>${esc(x.name)}</b><small>${esc(x.desc)}</small></div>`;
+  };
   const tile = (x) => {
+    if (x.fx) return fxTile(x);
     const slot = usedKey(x), fav = favs.has(x.kind + x.key);
     const isTarget = slot && slot === target;
     const sub = [x.kind === 'ir' ? (cabSize(x.name) > 1 ? `Gabinete ${cabSize(x.name)}x12` : 'IR de gabinete') : (libTypeName(x) || TONE_TXT[x.tone] || GEAR_TXT[x.gearType] || 'Modelo NAM'), x.author ? 'de ' + x.author : ''].filter(Boolean).join(' · ');
@@ -902,19 +976,26 @@ function paintLib() {
       <b>${esc(shortName({ name: x.name }))}</b><small>${esc(sub)}</small></div>`;
   };
   const what = LIB.tab === 'ir' ? 'IR' : LIB.tab === 'amp' ? 'amplis' : 'pedales';
-  const empty = LIB.loading ? 'Cargando…' : q || LIB.filt !== 'all' ? 'Nada coincide.' : `Aún no hay ${what}. Descárgalos desde TONE3000 (botón de arriba) o con tu navegador: lo que llegue a Descargas entra solo.`;
+  const empty = LIB.loading ? 'Cargando…' : q || LIB.filt !== 'all' ? 'Nada coincide.' : `Aún no hay ${what}. Añádelos en «Añadir archivos» o descárgalos de TONE3000: lo que llegue a Descargas entra solo.`;
+  const addHtml = `<div class="lb-import">
+      <div class="lb-drop" data-lp-drop>${icon('download')}<b>Arrastra aquí tus archivos</b><span>Modelos NAM (.nam), IR de gabinete (.wav) o el ZIP que descargas de TONE3000. Puedes soltar varios a la vez.</span>
+        <button type="button" class="btn btn-primary" data-lp-pick>${icon('folder')}Elegir archivos…</button></div>
+      <div class="lb-import-more">
+        <button type="button" class="lb-imp-row" data-lp-store><img class="t3k" src="t3k.svg" alt=""><span><b>Buscar en TONE3000</b><small>Miles de pedales, amplis e IR gratis. Lo que descargues entra solo en la biblioteca.</small></span></button>
+        <button type="button" class="lb-imp-row" data-lp-folder>${icon('folder')}<span><b>Abrir la carpeta de sonidos</b><small>Documentos › CubeRig › Sonidos. También entra solo lo que llegue a tu carpeta Descargas.</small></span></button>
+      </div></div>`;
+  const grid = addTab ? addHtml : `<div class="lb-grid${items.length ? '' : ' none'}">${!items.length ? `<p class="lb-empty">${empty}</p>` : LIB.filt === 'all' && !q ? (LIB_TYPES[LIB.tab] || []).map(([t, l]) => { const g = items.filter((x) => typeOf(x) === t); return g.length ? `<h4 class="lb-sec">${l}<small>${g.length}</small></h4>${g.map(tile).join('')}` : ''; }).join('') : items.map(tile).join('')}</div>`;
   const searchHad = document.activeElement?.matches?.('.lb-search');
   p.innerHTML = `<aside class="lb-side"><div class="lb-title">${icon('library')}<b>Biblioteca</b></div>${side}</aside>
     <div class="lb-main">
       <div class="lb-bar">
-        <label class="lb-search-wrap">${icon('search')}<input type="search" class="lb-search" placeholder="Buscar por nombre, equipo o autor" value="${esc(LIB.q)}" aria-label="Buscar en la biblioteca"></label>
-        <div class="seg lb-sort" role="group" aria-label="Orden"><button type="button" class="${LIB.sort === 'recent' ? 'on' : ''}" data-lp-sort="recent">Recientes</button><button type="button" class="${LIB.sort === 'az' ? 'on' : ''}" data-lp-sort="az">A–Z</button></div>
-        <span class="lb-target">${esc(libTargetText())}</span>
-        <button type="button" class="btn btn-text btn-t3k" data-lp-store title="Descargar más en TONE3000"><img class="t3k" src="t3k.svg" alt="TONE3000"></button>
-        <button type="button" class="rp-icon" data-lp-folder title="Abrir la carpeta de sonidos (Documentos › CubeRig › Sonidos)" aria-label="Abrir la carpeta de sonidos">${icon('folder')}</button>
+        <label class="lb-search-wrap">${icon('search')}<input type="search" class="lb-search"${addTab ? ' disabled' : ''} placeholder="Buscar por nombre, equipo o autor" value="${esc(LIB.q)}" aria-label="Buscar en la biblioteca"></label>
+        ${fxTab || addTab ? '' : `<div class="seg lb-sort" role="group" aria-label="Orden"><button type="button" class="${LIB.sort === 'recent' ? 'on' : ''}" data-lp-sort="recent">Recientes</button><button type="button" class="${LIB.sort === 'az' ? 'on' : ''}" data-lp-sort="az">A–Z</button></div>`}
+        <span class="lb-target">${addTab ? '' : esc(libTargetText())}</span>
+        ${addTab ? '' : `<button type="button" class="btn btn-text lb-addbtn" data-lp-tab="add" title="Subir archivos o descargar de TONE3000">${icon('plus')}Añadir</button>`}
         <button type="button" class="rp-x" data-lp-close aria-label="Cerrar la biblioteca">${icon('close')}</button>
       </div>
-      <div class="lb-grid${items.length ? '' : ' none'}">${!items.length ? `<p class="lb-empty">${empty}</p>` : LIB.filt === 'all' && !q ? LIB_TYPES[LIB.tab].map(([t, l]) => { const g = items.filter((x) => libType(x) === t); return g.length ? `<h4 class="lb-sec">${l}<small>${g.length}</small></h4>${g.map(tile).join('')}` : ''; }).join('') : items.map(tile).join('')}</div>
+      ${grid}
     </div>`;
   if (searchHad) { const s = p.querySelector('.lb-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
 }
@@ -938,7 +1019,7 @@ function chooseLibItem(x) {
 // Con el buscador abierto, la categoría sigue al bloque elegido en la cadena.
 function syncLibTab() {
   if (!LIB.open || S.mode !== 'laptop') return;
-  const t = isPedal(S.sel) ? 'pedal' : S.sel === 'amp' ? 'amp' : S.sel === 'cab' ? 'ir' : null;
+  const t = tabOfBlock(S.sel);
   if (t && t !== LIB.tab) { LIB.tab = t; LIB.filt = 'all'; }
   paintLib();
 }
@@ -960,7 +1041,7 @@ export function openLib(v = !LIB.open, slot = null) {
   $('#btn-library')?.setAttribute('aria-expanded', v);
   if (v) {
     requestAnimationFrame(fitLib);
-    if (S.mode === 'laptop') { const t = isPedal(S.sel) ? 'pedal' : S.sel === 'amp' ? 'amp' : S.sel === 'cab' ? 'ir' : LIB.tab; if (t !== LIB.tab) { LIB.tab = t; LIB.filt = 'all'; } }
+    if (S.mode === 'laptop') { const t = tabOfBlock(S.sel) || LIB.tab; if (t !== LIB.tab) { LIB.tab = t; LIB.filt = 'all'; } }
     paintLib(); refreshLib();
   }
 }
@@ -973,7 +1054,9 @@ function initLib() {
     const t = e.target;
     if (t.closest('[data-lp-close]')) { openLib(false); return; }
     if (t.closest('[data-lp-folder]')) { E?.openSounds?.(); return; }
-    if (t.closest('[data-lp-store]')) { openStore(S.mode === 'laptop' ? (LIB.tab === 'ir' ? 'ir' : LIB.tab === 'amp' ? 'amp' : 'pedal') : 'ir'); return; }
+    if (t.closest('[data-lp-store]')) { openStore(S.mode === 'laptop' ? (LIB.tab === 'ir' ? 'ir' : LIB.tab === 'amp' ? 'amp' : LIB.tab === 'add' ? 'home' : 'pedal') : 'ir'); return; }
+    if (t.closest('[data-lp-pick]')) { pickFiles('.nam,.wav,.zip', importDropped); return; }
+    const fx = t.closest('[data-lp-fx]'); if (fx) { applyFxPreset(LIB.tab, +fx.dataset.lpFx); return; }
     const tab = t.closest('[data-lp-tab]'); if (tab) { if (LIB.tab !== tab.dataset.lpTab) { LIB.tab = tab.dataset.lpTab; LIB.filt = 'all'; } paintLib(); return; }
     const fl = t.closest('[data-lp-filt]'); if (fl) { LIB.filt = fl.dataset.lpFilt; paintLib(); return; }
     const so = t.closest('[data-lp-sort]'); if (so) { LIB.sort = so.dataset.lpSort; paintLib(); return; }
@@ -990,10 +1073,12 @@ function initLib() {
     if (t.closest('[data-lp-add]')) { placeNam(x.key, x.name); return; }
     chooseLibItem(x);
   });
-  p.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.lb-tile')) { e.preventDefault(); chooseLibItem(item(e.target)); } });
+  p.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.lb-tile')) { e.preventDefault(); if (e.target.dataset.lpFx != null) applyFxPreset(LIB.tab, +e.target.dataset.lpFx); else chooseLibItem(item(e.target)); } });
+  p.addEventListener('dragover', (e) => { const z = e.target.closest('[data-lp-drop]'); if (!z || !e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); z.classList.add('over'); });
+  p.addEventListener('dragleave', (e) => { const z = e.target.closest('[data-lp-drop]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
   p.addEventListener('input', (e) => { if (!e.target.matches('.lb-search')) return; LIB.q = e.target.value; paintLib(); });
   p.addEventListener('dragstart', (e) => {
-    const r = e.target.closest('.lb-tile'); if (!r) return;
+    const r = e.target.closest('.lb-tile'); if (!r || r.dataset.lpFx != null) { if (r) e.preventDefault(); return; }
     libDrag = item(r); e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/x-cuberig-lib', r.dataset.key);
     document.body.classList.add('lib-dragging');
   });
@@ -1084,8 +1169,7 @@ function namPanel(slot) {
   const m = S[slot];
   const what = slot === 'amp' ? 'amplificador' : 'pedal';
   if (!m) {
-    return `<div class="lt-drop" data-drop="${slot}"><b>Arrastra aquí un modelo .nam</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="${slot}">Elegir archivo…</button>
-      ${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
+    return `<div class="lt-drop" data-drop="${slot}"><b>${slot === 'amp' ? 'Sin ampli' : 'Hueco vacío'}</b><span>Elige ${slot === 'amp' ? 'un ampli' : 'un pedal'} en la biblioteca, o suelta aquí un archivo .nam.</span><button type="button" class="btn btn-primary" data-lib="${slot}">${icon('library')}Abrir la biblioteca</button></div>`;
   }
   const mt = m.meta || {};
   // Lo justo y en voz baja: qué es, cómo suena y cuánto pesa. El resto, en el título al pasar el ratón.
@@ -1101,7 +1185,7 @@ function namPanel(slot) {
       ${fullRig && S.p.cabOn && S.cab ? '<p class="lt-warn">Este modelo ya incluye gabinete: apaga el bloque Cab para no sumar dos.</p>' : ''}
       ${slot === 'amp' ? cabWarn() : ''}
       ${lookChooser(slot, m)}
-      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-load="${slot}">${icon('folder')}Cambiar modelo…</button>${libButton(slot)}<button type="button" class="btn btn-text btn-t3k" data-store="${slot}" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="${slot}">${icon('trash')}Quitar</button></div>
+      <div class="lt-actions"><button type="button" class="btn btn-ghost" data-lib="${slot}">${icon('library')}Cambiar ${slot === 'amp' ? 'ampli' : 'pedal'}…</button><button type="button" class="btn btn-text" data-clear="${slot}">${icon('trash')}Quitar</button></div>
     </div>
     <div class="lt-model-side"><button type="button" class="onoff${isOn({ id: slot }) ? ' on' : ''}" data-onoff="${slot}">${isOn({ id: slot }) ? 'Encendido' : 'Apagado'}</button><div class="knobs" data-ref="knobs"></div></div>
   </div>`;
@@ -1158,13 +1242,12 @@ function renderDetail() {
   else if (b.id === 'cab') {
     ctl = S.cab
       ? `<div class="irpanel"><div class="irpanel-main"><div class="irpanel-head"><div><b>${esc(S.cab.name)}</b><span>${Math.round(S.cab.ms)} ms · 48 kHz · volumen igualado</span></div></div>${cabWarn()}<div class="ir-row"><div class="ir-graph">${cabGraph()}</div><div class="knobs cab-knobs" data-ref="knobs"></div></div></div>
-         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-load="cab">${icon('folder')}Cambiar IR…</button><div class="lt-actions">${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button></div></div></div>`
-      : `<div class="lt-drop" data-drop="cab"><b>Arrastra aquí una IR (WAV)</b><span>o bien</span><button type="button" class="btn btn-primary" data-load="cab">Elegir archivo…</button>
-         ${libButton('cab')}<button type="button" class="btn btn-text btn-t3k" data-store="ir" title="Buscar en TONE3000" aria-label="Buscar en TONE3000"><img class="t3k" src="t3k.svg" alt=""></button></div>`;
+         <div class="irpanel-side"><button type="button" class="onoff${S.p.cabOn ? ' on' : ''}" data-onoff="cab">${S.p.cabOn ? 'Encendido' : 'Apagado'}</button><button type="button" class="btn btn-ghost" data-lib="cab">${icon('library')}Cambiar IR…</button><div class="lt-actions"><button type="button" class="btn btn-text" data-clear="cab">${icon('trash')}Quitar</button></div></div></div>`
+      : `<div class="lt-drop" data-drop="cab"><b>Sin gabinete</b><span>Elige una IR en la biblioteca, o suelta aquí un archivo .wav.</span><button type="button" class="btn btn-primary" data-lib="cab">${icon('library')}Abrir la biblioteca</button></div>`;
   } else ctl = '<div class="knobs" data-ref="knobs"></div>';
   d.innerHTML = `<div class="detail-info"><small>Bloque</small><h2>${icon(catOf(b.id)?.icon || (b.id === 'out' ? 'out' : 'gate'))}${esc(b.name)}</h2><p>${esc(b.desc)}</p>
       ${b.id === 'input' ? `<button type="button" class="onoff${S.p.gateOn ? ' on' : ''}" data-onoff="input">${S.p.gateOn ? 'Puerta encendida' : 'Puerta apagada'}</button>` : ''}
-      ${SWITCHED.includes(b.id) ? `<button type="button" class="onoff${S.p[b.id + 'On'] ? ' on' : ''}" data-onoff="${b.id}">${S.p[b.id + 'On'] ? 'Encendido' : 'Apagado'}</button>` : ''}</div>
+      ${SWITCHED.includes(b.id) ? `<div class="info-row"><button type="button" class="onoff${S.p[b.id + 'On'] ? ' on' : ''}" data-onoff="${b.id}">${S.p[b.id + 'On'] ? 'Encendido' : 'Apagado'}</button>${FX_TABS.includes(b.id) ? `<button type="button" class="btn btn-text" data-lib="${b.id}">${icon('library')}Presets</button>` : ''}</div>` : ''}</div>
     <div class="detail-ctl">${ctl}</div>`;
   const kEl = d.querySelector('[data-ref="knobs"]');
   const add = (k, label, spec) => { const kb = knob({ label, spec, onInput: (v) => setP(k, v) }); kb.set(S.p[k]); kEl.append(kb.el); };
@@ -1352,8 +1435,10 @@ function initScenes() {
 
 // Arrastrar un archivo a la ventana en modo portátil: .nam al bloque elegido (o al ampli), .wav al gabinete.
 function onWindowDrop(e) {
-  if (S.mode !== 'laptop') return false;
   const fl = [...(e.dataTransfer?.files || [])], f = fl[0]; if (!f) return false;
+  const z = e.target?.closest?.('[data-lp-drop]');
+  if (z) { e.preventDefault(); z.classList.remove('over'); importDropped(fl); return true; }
+  if (S.mode !== 'laptop') return false;
   e.preventDefault();
   if (fl.length > 1 || /\.zip$/i.test(f.name)) { importDropped(fl); return true; }
   if (/\.nam$/i.test(f.name)) loadNamFile(NAM_SLOTS.includes(S.sel) ? S.sel : 'amp', f);
@@ -1540,7 +1625,10 @@ export function initLaptop({ toast: t }) {
     const tg = e.target.closest('[data-toggle]');
     if (tg) { e.stopPropagation(); toggle(tg.dataset.toggle); return; }
     const b = e.target.closest('[data-fx]'); if (!b) return;
-    S.sel = b.dataset.fx; paintChain(); renderDetail(); syncLibTab();
+    const id = b.dataset.fx;
+    S.sel = id; paintChain(); renderDetail();
+    // Hueco vacío (pedal, ampli o gabinete): directamente a la biblioteca para elegir qué poner.
+    if (!LIB.open && ((NAM_SLOTS.includes(id) && !S[id]) || (id === 'cab' && !S.cab))) openLib(true, id); else syncLibTab();
   });
   initDrag($('#lt-chain'));
   initLib();

@@ -341,18 +341,6 @@ let toastT = 0;
 function toast(msg, err = false) { const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', err); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200); }
 
 let presetsRead = false;   // ya se leyeron los presets de la pedalera en esta sesión
-// Modo portátil: en LIVE cada pie enciende secciones de la pedalera, y con presets que traen ampli, gabinete,
-// delay, reverb o modulación ese sonido llegaría al PC ya mezclado (y no se quitaría apagando los bloques de CubeRig).
-// Mientras dura el modo portátil esas partes se ponen a cero EN VIVO (no se graba nada); al volver a Pedalera,
-// cada preset recupera sus valores. El volumen, el tiempo y los interruptores no se tocan.
-const QUIET = { type: 0, gain: 0, tone: 7, reverb: 0, fb: 0, mix: 0, mod: 8, ir: 0 };
-let pedalQuiet = false;
-function quietPedal(on) {
-  if (!dev.state.connected || !presetsRead || !S.presets?.length) return;
-  pedalQuiet = on;
-  S.presets.forEach((p, i) => { for (const [k, v] of Object.entries(QUIET)) dev.setLive(i, k, on ? v : p[k]); });
-}
-const inLaptop = () => document.body.classList.contains('mode-laptop');
 async function connectAndRead() {
   $('#btn-connect').disabled = true;
   try {
@@ -369,8 +357,8 @@ async function connectAndRead() {
       toast('Pedalera conectada: presets leídos');
     // En modo portátil no se leen las IR de la pedalera (≈50 s de tráfico que retrasaría los footswitches); se leen al pasar a modo pedalera.
     // (Al abrir, el modo portátil puede no estar puesto todavía: se vuelve a mirar un poco después.)
-    if (!inLaptop()) readCabs(); else { quietPedal(true); offerNeutral(); }
-    setTimeout(() => { if (inLaptop()) quietPedal(true); offerNeutral(); }, 2000);
+    if (!document.body.classList.contains('mode-laptop')) readCabs(); else offerNeutral();
+    setTimeout(offerNeutral, 2000);
   } catch (err) { toast(err.message, true); }
   finally { $('#btn-connect').disabled = false; paintStatus(); }
 }
@@ -525,9 +513,7 @@ window.addEventListener('cuberig:tuner', (e) => {
   if (!dev.state.connected || !S.presets?.length) return;
   S.presets.forEach((p, i) => dev.setLive(i, 'volume', e.detail ? 0 : p.volume));
 });
-window.addEventListener('beforeunload', () => { if (pedalQuiet) quietPedal(false); });
-window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'laptop') { quietPedal(true); offerNeutral(); } if (e.detail === 'pedal') {
-    if (pedalQuiet) quietPedal(false); renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
+window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'laptop') offerNeutral(); if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };
 dev.onDevice((e) => {

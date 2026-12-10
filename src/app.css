@@ -1045,3 +1045,11 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 .scan li { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--dim); }
 .scan li b { flex: none; min-width: 64px; color: var(--text); font-weight: 600; }
 .scan .note { margin: 0; }
+/* Biblioteca por secciones (tipo de pedal, ganancia del ampli, tamaño del gabinete). */
+.lb-sec { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; margin: 10px 2px 0; font: 600 14px var(--display); color: var(--text); }
+.lb-sec:first-child { margin-top: 0; }
+.lb-sec small { color: var(--dim2); font: 400 12px var(--body); }
+
+/* Tipo de modulación, delay o reverb: una fila de opciones encima de las perillas. */
+.detail-ctl .type-seg { align-self: flex-start; margin-bottom: clamp(6px, .7vw, 12px); }
+.detail-ctl .type-seg .chip { font-weight: 400; }

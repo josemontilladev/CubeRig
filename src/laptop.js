@@ -41,20 +41,28 @@ const BLOCKS = [
   { id: 'cab', name: 'Cab', kind: 'cab', desc: 'El gabinete: una IR en WAV a resolución completa (hasta 170 ms), sin el límite de la pedalera. Apágalo si el modelo NAM ya incluye gabinete («full rig»).' },
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
   { id: 'out', name: 'Salida', kind: 'stomp', desc: 'Volumen master: sube o baja todas las escenas y bancos a la vez, sin cambiar cómo suenan entre ellas. Un limitador a −1 dBFS evita que sature.' },
-  { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay de cinta al final de la cadena. Las repeticiones se oscurecen poco a poco y siguen sonando al cambiar de escena o al apagarlo. «Tap» marca el tempo con la subdivisión elegida.' },
-  { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb amplia para ambientes, después del delay. La cola sigue sonando al cambiar de escena o al apagarla.' },
+  { id: 'mod', name: 'Mod', kind: 'stomp', desc: 'Modulación: chorus, flanger, phaser, trémolo o vibrato. Arrástralo para cambiarlo de sitio: después del ampli suena como en el loop de efectos; antes, como un pedal delante del ampli.' },
+  { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay al final de la cadena: de cinta, analógico (oscuro y saturado), digital (limpio) o modulado. Las repeticiones siguen sonando al cambiar de escena o al apagarlo. «Tap» marca el tempo con la subdivisión elegida.' },
+  { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb después del delay: hall amplio, sala, plate o muelle como el de un ampli. La cola sigue sonando al cambiar de escena o al apagarla.' },
 ];
 // Ambiente: siempre al final de la cadena (no se reordena).
 const AMBIENT = ['delay', 'reverb'];
-// Bloques fijos con su interruptor propio (no se reordenan): el compresor al principio y el ambiente al final.
-const SWITCHED = ['comp', ...AMBIENT];
+// Bloques con su interruptor propio: el compresor al principio, la modulación (se puede mover) y el ambiente al final.
+const SWITCHED = ['comp', 'mod', ...AMBIENT];
+// Tipos de modulación, delay y reverb. Al elegir una modulación se ponen ajustes de partida para ese tipo.
+const MOD_TYPES = [['Chorus', { modRate: 0.8, modDepth: 45, modMix: 50, modFb: 0 }], ['Flanger', { modRate: 0.25, modDepth: 70, modMix: 50, modFb: 55 }],
+  ['Phaser', { modRate: 0.5, modDepth: 60, modMix: 50, modFb: 40 }], ['Trémolo', { modRate: 4.5, modDepth: 50, modMix: 100, modFb: 0 }], ['Vibrato', { modRate: 5, modDepth: 30, modMix: 100, modFb: 0 }]];
+const DELAY_TYPES = ['Cinta', 'Analógico', 'Digital', 'Modulado'];
+const REVERB_TYPES = ['Hall', 'Sala', 'Plate', 'Muelle'];
 
 // Bloques que se pueden reordenar (la entrada va siempre primero).
 // Hasta 3 pedales NAM («pedal», «pedal2», «pedal3»); el ampli, el gabinete y el EQ están siempre.
 export const PEDALS = ['pedal', 'pedal2', 'pedal3'];
 const NAM_SLOTS = [...PEDALS, 'amp'];
 const isPedal = (id) => PEDALS.includes(id);
-export const MOVABLE = [...PEDALS, 'amp', 'cab', 'eq'];
+export const MOVABLE = [...PEDALS, 'amp', 'cab', 'eq', 'mod'];
+// Escenas de antes del bloque Mod: se añade al final de su cadena.
+const withMod = (o) => (Array.isArray(o) && !o.includes('mod') ? [...o, 'mod'] : o);
 const validOrder = (o) => Array.isArray(o) && new Set(o).size === o.length && o.every((id) => MOVABLE.includes(id)) && ['amp', 'cab', 'eq'].every((id) => o.includes(id));
 const catOf = (id) => CAT[isPedal(id) ? 'pedal' : id];
 // Rangos de cada ajuste (para la ventana y para lo que llega del móvil).
@@ -63,11 +71,11 @@ export const LT_RANGES = {
   compSustain: [0, 100], compAttack: [1, 50], compLevel: [-12, 12], compBlend: [0, 100], lowCut: [20, 300], highCut: [3000, 16000],
   pedalDrive: [-12, 18], pedal2Drive: [-12, 18], pedal3Drive: [-12, 18], pedalTone: [-12, 12], pedal2Tone: [-12, 12], pedal3Tone: [-12, 12],
   ampDrive: [-12, 18], ampBass: [-12, 12], ampMid: [-12, 12], ampTreble: [-12, 12], ampPresence: [-12, 12], cabLevel: [-12, 12],
-  lowMid: [-12, 12], highMid: [-12, 12], air: [-12, 12], delayLowCut: [20, 800], delayDuck: [0, 100], delayRate: [0.1, 5], reverbLowCut: [20, 800], reverbDuck: [0, 100], reverbMod: [0, 100], reverbShimmer: [0, 100], pedalMix: [0, 100], pedal2Mix: [0, 100], pedal3Mix: [0, 100], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
+  lowMid: [-12, 12], highMid: [-12, 12], air: [-12, 12], delayLowCut: [20, 800], delayDuck: [0, 100], delayRate: [0.1, 5], modRate: [0.1, 10], modDepth: [0, 100], modMix: [0, 100], modFb: [0, 90], modType: [0, 4], delayType: [0, 3], reverbType: [0, 3], reverbLowCut: [20, 800], reverbDuck: [0, 100], reverbMod: [0, 100], reverbShimmer: [0, 100], pedalMix: [0, 100], pedal2Mix: [0, 100], pedal3Mix: [0, 100], volume: [-40, 6], bass: [-12, 12], mid: [-12, 12], treble: [-12, 12], presence: [-12, 12], pedalLevel: [-12, 12], pedal2Level: [-12, 12], pedal3Level: [-12, 12], ampLevel: [-12, 12],
   delayMs: [60, 1200], delayFb: [0, 90], delayMix: [0, 100], delayTone: [1.5, 10], delayMod: [0, 100],
   reverbDecay: [0.5, 12], reverbMix: [0, 100], reverbPre: [0, 100], reverbTone: [1.5, 12],
 };
-const LT_BOOLS = ['compOn', 'gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn', 'delayOn', 'reverbOn'];
+const LT_BOOLS = ['compOn', 'gateOn', 'pedalOn', 'pedal2On', 'pedal3On', 'ampOn', 'cabOn', 'modOn', 'delayOn', 'reverbOn'];
 
 // ── Escenas ──────────────────────────────────────────────────────────────
 // 3 escenas; cada una es un sonido completo (modelos, IR, ajustes y orden). Los footswitches
@@ -90,7 +98,8 @@ const DEF_P = { input: 0, gate: -62, gateOn: true, gateHold: 150, gateRelease: 1
   ampDrive: 0, ampBass: 0, ampMid: 0, ampTreble: 0, ampPresence: 0, cabLevel: 0, lowMid: 0, highMid: 0, air: 0,
   delayLowCut: 150, delayDuck: 0, delayRate: 0.55, reverbLowCut: 200, reverbDuck: 0, reverbMod: 30, reverbShimmer: 0, pedalMix: 100, pedal2Mix: 100, pedal3Mix: 100, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0,
   delayOn: false, delayMs: 380, delayFb: 30, delayMix: 25, delayTone: 4.5, delayMod: 20, delaySub: 0.75,
-  reverbOn: false, reverbDecay: 2.5, reverbMix: 25, reverbPre: 20, reverbTone: 6 };
+  reverbOn: false, reverbDecay: 2.5, reverbMix: 25, reverbPre: 20, reverbTone: 6,
+  modOn: false, modType: 0, modRate: 0.8, modDepth: 45, modMix: 50, modFb: 0, delayType: 0, reverbType: 0 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // Volumen master: uno para todas las escenas (no se guarda en cada escena).
 let master = ld('cuberig.lt.master', 0);
@@ -98,7 +107,7 @@ function setMaster(v) { master = v; sv('cuberig.lt.master', v); send({ cmd: 'set
 function loadScenes() {
   const sc = ld('cuberig.lt.scenes', null);
   if (sc && Array.isArray(sc.list) && sc.list.length >= SCENE_N && sc.list.length % SCENE_N === 0) {
-    sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; if (!validOrder(x.order)) x.order = [...MOVABLE]; });
+    sc.list.forEach((x) => { x.p = { ...DEF_P, ...x.p }; x.order = withMod(x.order); if (!validOrder(x.order)) x.order = [...MOVABLE]; });
     sc.active = Math.min(sc.list.length - 1, Math.max(0, sc.active | 0));
     // Cada banco tiene su Escena 1, 2 y 3 (antes se numeraban seguidas: 4, 5, 6…).
     sc.list.forEach((x, i) => { if (/^Escena \d+$/.test(x.name)) x.name = `Escena ${(i % SCENE_N) + 1}`; });
@@ -107,7 +116,7 @@ function loadScenes() {
   // Primera vez: lo que había (un solo sonido) pasa a ser la escena 1 y se copia en las otras dos.
   const o = ld('cuberig.lt.order', null);
   const c = ld('cuberig.lt.cab', null);
-  const base = { p: { ...DEF_P, ...ld('cuberig.lt.params', {}) }, order: validOrder(o) ? o : [...MOVABLE], amp: ld('cuberig.lt.amp', null), pedal: ld('cuberig.lt.pedal', null), cab: c ? { name: c.name, ms: c.ms } : null };
+  const base = { p: { ...DEF_P, ...ld('cuberig.lt.params', {}) }, order: validOrder(o) ? withMod(o) : [...MOVABLE], amp: ld('cuberig.lt.amp', null), pedal: ld('cuberig.lt.pedal', null), cab: c ? { name: c.name, ms: c.ms } : null };
   return { active: 0, list: ['Escena 1', 'Escena 2', 'Escena 3'].map((name) => ({ name, ...clone(base) })), needsMigration: true };
 }
 
@@ -368,7 +377,7 @@ function measureNoise() {
 // y mide el que sale con la escena entera y con cada bloque apagado. Dice qué bloque sube más el ruido.
 // Al acabar todo vuelve como estaba.
 const SCAN = { on: false, acc: null, res: null };
-const SCAN_BLOCKS = [['compOn', 'Comp', 'comp'], ['pedalOn', 'Pedal', 'pedal'], ['pedal2On', 'Pedal 2', 'pedal2'], ['pedal3On', 'Pedal 3', 'pedal3'], ['delayOn', 'Delay', 'delay'], ['reverbOn', 'Reverb', 'reverb']];
+const SCAN_BLOCKS = [['compOn', 'Comp', 'comp'], ['pedalOn', 'Pedal', 'pedal'], ['pedal2On', 'Pedal 2', 'pedal2'], ['pedal3On', 'Pedal 3', 'pedal3'], ['modOn', 'Mod', 'mod'], ['delayOn', 'Delay', 'delay'], ['reverbOn', 'Reverb', 'reverb']];
 const SCAN_TIPS = { comp: 'baja su Sustain o apágalo: el compresor sube el ruido tanto como la guitarra en las pausas', pedal: 'baja su Drive o Nivel, o cambia a un pedal más limpio', pedal2: 'baja su Drive o Nivel', pedal3: 'baja su Drive o Nivel', delay: 'baja su Mezcla o Repeticiones, o el Tono', reverb: 'baja su Mezcla o el Tono; el Shimmer también sube el soplido' };
 async function scanNoise() {
   if (!S.running || SCAN.on || NOISE.on) return;
@@ -627,7 +636,7 @@ function paintTop() {
     <div class="lt-field"><span>Salida</span><select data-cfg="out">${opt(S.devices.playback, S.cfg.out)}</select></div>
     <div class="lt-field"><span>Latencia</span><select data-cfg="profile" title="${esc(pr.note)}">${PROFILES.map((p) => `<option value="${p.id}"${p.id === pr.id ? ' selected' : ''}>${p.name}</option>`).join('')}</select></div>
     <button type="button" class="btn btn-icon ${live ? 'btn-stop' : 'btn-primary'} lt-power" data-act="power"${!E || S.starting ? ' disabled' : ''} title="${S.starting ? 'Encendiendo el audio…' : live ? 'Parar el audio' : 'Encender el audio'}" aria-label="${live ? 'Parar el audio' : 'Encender el audio'}">${icon('power')}</button>
-    <button type="button" class="btn btn-ghost btn-icon lt-tuner${TUN.on ? ' on' : ''}" data-act="tuner"${E ? '' : ' disabled'} aria-pressed="${TUN.on}" title="Afinador · en la pedalera: pisa A tres veces seguidas" aria-label="Afinador">${icon('tuner')}</button>
+    <button type="button" class="btn btn-ghost btn-icon lt-tuner${TUN.on ? ' on' : ''}" data-act="tuner"${E ? '' : ' disabled'} aria-pressed="${TUN.on}" title="Afinador${tunerFsHint()}" aria-label="Afinador">${icon('tuner')}</button>
     <div class="lt-stats">
       <span class="lt-stat"><i class="dot${live ? ' on' : ''}"></i>${live ? esc(latencyText()) : E ? 'Audio parado' : 'Motor no disponible'}</span>
       ${live ? `<button type="button" class="linkbtn" data-act="measure"${S.busy ? ' disabled' : ''} title="Usa el loopback de la pedalera para cronometrar un clic">${S.busy === 'measure' ? 'Midiendo…' : 'Medir latencia'}</button>` : ''}
@@ -659,7 +668,9 @@ function paintMeters() {
 const isOn = (b) => (isPedal(b.id) ? S.p[b.id + 'On'] && !!S[b.id] : b.id === 'amp' ? S.p.ampOn && !!S.amp : b.id === 'cab' ? S.p.cabOn && !!S.cab : b.id === 'input' ? S.p.gateOn : SWITCHED.includes(b.id) ? !!S.p[b.id + 'On'] : true);
 const fmtMs = (v) => Math.round(v) + ' ms', fmtS = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' s', fmtPct = (v) => Math.round(v) + ' %', fmtKhz = (v) => String(Math.round(v * 10) / 10).replace('.', ',') + ' kHz';
 const compSub = () => (S.p.compOn ? `${fmtPct(S.p.compSustain)} · ${fmtPct(S.p.compBlend)}` : 'Apagado');
-const ambSub = (id) => (id === 'delay' ? `${fmtMs(S.p.delayMs)} · ${fmtPct(S.p.delayMix)}` : `${fmtS(S.p.reverbDecay)} · ${fmtPct(S.p.reverbMix)}`);
+const ambSub = (id) => (id === 'delay' ? `${DELAY_TYPES[S.p.delayType | 0]} · ${fmtMs(S.p.delayMs)}` : `${REVERB_TYPES[S.p.reverbType | 0]} · ${fmtS(S.p.reverbDecay)}`);
+const modSub = () => `${MOD_TYPES[S.p.modType | 0][0]} · ${fmtHz(S.p.modRate)}`;
+const fmtHz = (v) => String(Math.round(v * 100) / 100).replace('.', ',') + ' Hz';
 const ltKnob = (k) => ({ k, r: knobAngle(S.p[k], LT_RANGES[k][0], LT_RANGES[k][1]) });
 const fmtDbShort = (v) => (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' dB';
 function blockHtml(b) {
@@ -673,6 +684,7 @@ function blockHtml(b) {
     return stompHtml({ id: b.id, name: b.name, title: m.meta?.gear || shortName(m), on, sub: '', knobs: [ltKnob(b.id + 'Level')], look: pedalLook(m) });
   }
   if (b.id === 'comp') return stompHtml({ id: 'comp', name: 'Comp', on, sub: compSub(), knobs: ['compSustain', 'compBlend'].map(ltKnob) });
+  if (b.id === 'mod') return stompHtml({ id: 'mod', name: 'Mod', on, sub: modSub(), knobs: ['modRate', 'modDepth', 'modMix'].map(ltKnob) });
   if (AMBIENT.includes(b.id)) return stompHtml({ id: b.id, name: b.name, on, sub: ambSub(b.id), knobs: (b.id === 'delay' ? ['delayMs', 'delayFb', 'delayMix'] : ['reverbDecay', 'reverbMix']).map(ltKnob) });
   return stompHtml({ id: b.id, name: 'EQ', on, toggle: false, sub: `Volumen ${fmtDbShort(S.p.volume)}`, knobs: ['bass', 'mid', 'treble', 'presence', 'volume'].map(ltKnob) });
 }
@@ -700,6 +712,7 @@ function setP(k, v) {
   if (LT_RANGES[k]) document.querySelectorAll(`#lt-chain .mini[data-k="${k}"]`).forEach((m) => m.style.setProperty('--r', ltKnob(k).r));
   // Subtítulos que dependen de un valor (puerta, volumen) al día sin repintar la cadena.
   if (/^comp/.test(k)) { const el = document.querySelector(`#lt-chain [data-fx="comp"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = compSub(); }
+  if (/^mod/.test(k)) { const el = document.querySelector(`#lt-chain [data-fx="mod"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = modSub(); }
   if (/^(delay|reverb)/.test(k)) { const id = k.startsWith('delay') ? 'delay' : 'reverb', el = document.querySelector(`#lt-chain [data-fx="${id}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = ambSub(id); }
   if (k === 'gate' || k === 'volume') { const el = document.querySelector(`#lt-chain [data-fx="${k === 'gate' ? 'input' : 'eq'}"] :is(.blk-sub b, .plate small)`); if (el) el.textContent = k === 'gate' ? (S.p.gateOn ? `Puerta ${v} dB` : 'Puerta apagada') : `Volumen ${fmtDbShort(v)}`; }
 }
@@ -785,11 +798,38 @@ const LIB = { open: false, tab: 'pedal', filt: 'all', q: '', sort: 'recent', lis
 const libGroup = (x) => (x.kind === 'ir' ? 'ir' : x.gearType === 'pedal' ? 'pedal' : x.gearType ? 'amp' : 'other');
 const GEAR_TXT = { amp: 'Ampli', pedal: 'Pedal', amp_cab: 'Ampli con gabinete', amp_pedal_cab: 'Equipo completo', preamp: 'Previo' };
 const TONE_TXT = { clean: 'Limpio', crunch: 'Crunch', overdrive: 'Overdrive', hi_gain: 'Alta ganancia', fuzz: 'Fuzz' };
+// Tipo de cada modelo para ordenar la biblioteca por secciones. Casi ningún NAM trae su tipo, así que se deduce
+// del nombre y del equipo; lo que no encaja va a «Otros».
+const LIB_TYPES = {
+  pedal: [['boost', 'Boost'], ['od', 'Overdrive'], ['dist', 'Distorsión'], ['fuzz', 'Fuzz'], ['other', 'Otros']],
+  amp: [['clean', 'Limpios'], ['edge', 'Al romper'], ['crunch', 'Crunch'], ['hi', 'Alta ganancia'], ['other', 'Otros']],
+  ir: [['1', 'Gabinetes 1x12'], ['2', 'Gabinetes 2x12'], ['4', 'Gabinetes 4x12'], ['0', 'Otros gabinetes']],
+};
+function libType(x) {
+  if (x.kind === 'ir') { const n = cabSizeOf(x.name); return n >= 4 ? '4' : n >= 2 ? '2' : n ? '1' : '0'; }
+  const t = `${x.name} ${x.gear || ''}`.toLowerCase(), tone = String(x.tone || '').toLowerCase();
+  if (libGroup(x) === 'pedal' || (libGroup(x) === 'other' && /\b(od|ts|sd)-?\d|overdrive|drive|boost|fuzz|klon|maxon/.test(t))) {
+    if (/fuzz|muff|bender|fuzz ?face/.test(t) || tone === 'fuzz') return 'fuzz';
+    if (/boost|fortin 33|\bep-?3\b|micro ?amp|treble/.test(t)) return 'boost';
+    if (/\bds-?1\b|distortion|distorsi|\brat\b|metal|\bmt-?2\b|\bhm-?2\b|\bslo\b|precision drive/.test(t) || /hi_?gain|high-gain/.test(tone)) return 'dist';
+    if (/overdrive|drive|\bod\b|\bod-?\d|\bts\d*\b|ts mini|screamer|klon|centaur|\bbb\b|bluesbreaker|plumes|\bsd-?1\b|808|timmy|badass|dirty tree|nightmare|805/.test(t)) return 'od';
+    return libGroup(x) === 'pedal' ? 'other' : 'od';
+  }
+  const vol = /\bvol (\d+)/.exec(t); if (vol && !/dimed/.test(t)) { const v = +vol[1]; return v <= 15 ? 'clean' : v <= 35 ? 'edge' : 'crunch'; }
+  if (/\blead\b|hi-?gain|high gain|5153|5150|splawn|rockerverb|nightmare|\bg8\b|ch2 dimed|dimed - |canal 2 \(70s\)|bogner blue|\bod1\b|jcm900 · canal a g8|molecular/.test(t)) return 'hi';
+  if (/al romper|\bedge\b|breakup|empujado|poco (gain|drive)|casi limpio|vol (20|35)\b|tweed|mk-i|\bjon|\bg2\b/.test(t)) return 'edge';
+  if (/crunch|drive|\bod\b|dimed|vol (50|70)\b|altrock|\bg[46]\b|klon|ts9|\b805\b|al máximo|top boost|fat/.test(t)) return 'crunch';
+  if (/clean|limpio|normal|\bch ?1\b|canal 1|vibrato|twin|deluxe|cálido|brillante|medios|canal 2|vol 15\b|\bnt?r\b|\bscp\b|\bbal\b/.test(t)) return 'clean';
+  if (/clean/.test(tone)) return 'clean'; if (/crunch|breakup/.test(tone)) return tone.includes('crunch') ? 'crunch' : 'edge'; if (/high-?gain|hi_gain/.test(tone)) return 'hi';
+  return 'other';
+}
+const libTypeName = (x) => (LIB_TYPES[x.kind === 'ir' ? 'ir' : libGroup(x) === 'amp' ? 'amp' : 'pedal'].find(([id]) => id === libType(x)) || [])[1] || '';
 // Dónde está ese modelo en la escena que suena (hueco), si está.
 const slotOfKey = (key) => NAM_SLOTS.find((x) => (x === 'amp' || S.order.includes(x)) && S[x]?.key === key) || null;
 const inTab = (x, tab) => { const g = libGroup(x); return tab === 'ir' ? g === 'ir' : tab === 'pedal' ? g === 'pedal' || g === 'other' : g === 'amp' || g === 'other'; };
 // Gabinete según el nombre de la IR (1x12, 2x12, 4x12…), para dibujarlo con sus conos.
-const cabSize = (name) => { const m = /([1-4])\s*x\s*1[02-5]/i.exec(name || ''); return m ? +m[1] : 1; };
+const cabSizeOf = (name) => { const t = name || ''; const m = /([1-4])\s*x\s*1[02-5]/i.exec(t) || /\b([124])1[02]\b/.exec(t); if (m) return +m[1]; if (/\b1960|\b4x|\bjtm\b|\bos 4/i.test(t)) return 4; if (/twin|\bac30\b|\bdc30\b/i.test(t)) return 2; if (/deluxe|1x|\bp1[02]n\b|tweed/i.test(t)) return 1; return 0; };
+const cabSize = (name) => cabSizeOf(name) || 1;
 const libEntry = (x) => ({ name: x.name, meta: { gear: x.gear || '', tone: x.tone || '' } });
 async function refreshLib() { if (!E?.libList) return; LIB.loading = true; LIB.list = await E.libList(); LIB.loading = false; paintLib(); }
 
@@ -832,16 +872,14 @@ function paintLib() {
   // Filtros de la columna izquierda (los de tipo de sonido solo si hay alguno).
   const filters = [['all', 'Todos', base.length], ['star', 'Favoritos', base.filter((x) => favs.has(x.kind + x.key)).length]];
   if (laptop) filters.push(['scene', 'En esta escena', base.filter(usedKey).length]);
-  if (LIB.tab !== 'ir') for (const [t, l] of Object.entries(TONE_TXT)) { const n = base.filter((x) => x.tone === t).length; if (n) filters.push(['tone:' + t, l, n]); }
-  else for (const n of [1, 2, 4]) { const c = base.filter((x) => cabSize(x.name) === n).length; if (c && c < base.length) filters.push(['cab:' + n, `${n}x12`, c]); }
+  for (const [t, l] of LIB_TYPES[LIB.tab]) { const n = base.filter((x) => libType(x) === t).length; if (n) filters.push(['type:' + t, l, n]); }
   if (!filters.some((f) => f[0] === LIB.filt)) LIB.filt = 'all';
   const q = LIB.q.trim().toLowerCase();
   const pass = (x) => {
     const f = LIB.filt;
     if (f === 'star' && !favs.has(x.kind + x.key)) return false;
     if (f === 'scene' && !usedKey(x)) return false;
-    if (f.startsWith('tone:') && x.tone !== f.slice(5)) return false;
-    if (f.startsWith('cab:') && cabSize(x.name) !== +f.slice(4)) return false;
+    if (f.startsWith('type:') && libType(x) !== f.slice(5)) return false;
     return !q || `${x.name} ${x.gear || ''} ${x.author || ''}`.toLowerCase().includes(q);
   };
   const items = base.filter(pass).sort(LIB.sort === 'az' ? (a, b) => shortName({ name: a.name }).localeCompare(shortName({ name: b.name }), 'es') : (a, b) => (b.date || 0) - (a.date || 0));
@@ -853,7 +891,7 @@ function paintLib() {
   const tile = (x) => {
     const slot = usedKey(x), fav = favs.has(x.kind + x.key);
     const isTarget = slot && slot === target;
-    const sub = [x.kind === 'ir' ? (cabSize(x.name) > 1 ? `Gabinete ${cabSize(x.name)}x12` : 'IR de gabinete') : (TONE_TXT[x.tone] || GEAR_TXT[x.gearType] || 'Modelo NAM'), x.author ? 'de ' + x.author : ''].filter(Boolean).join(' · ');
+    const sub = [x.kind === 'ir' ? (cabSize(x.name) > 1 ? `Gabinete ${cabSize(x.name)}x12` : 'IR de gabinete') : (libTypeName(x) || TONE_TXT[x.tone] || GEAR_TXT[x.gearType] || 'Modelo NAM'), x.author ? 'de ' + x.author : ''].filter(Boolean).join(' · ');
     const where = slot ? (slot === 'cab' ? 'En el gabinete' : BLOCKS.find((b) => b.id === slot).name) : '';
     return `<div class="lb-tile${slot ? ' used' : ''}${isTarget ? ' sel' : ''}" role="button" tabindex="0" draggable="${laptop}" data-key="${x.key}" data-kind="${x.kind}" data-name="${esc(x.name)}" data-group="${libGroup(x)}" title="${esc(x.name)}${x.gear ? ' · ' + esc(x.gear) : ''}">
       <div class="lb-art">${libArt(x, LIB.tab)}</div>
@@ -876,7 +914,7 @@ function paintLib() {
         <button type="button" class="rp-icon" data-lp-folder title="Abrir la carpeta de sonidos (Documentos › CubeRig › Sonidos)" aria-label="Abrir la carpeta de sonidos">${icon('folder')}</button>
         <button type="button" class="rp-x" data-lp-close aria-label="Cerrar la biblioteca">${icon('close')}</button>
       </div>
-      <div class="lb-grid${items.length ? '' : ' none'}">${items.length ? items.map(tile).join('') : `<p class="lb-empty">${empty}</p>`}</div>
+      <div class="lb-grid${items.length ? '' : ' none'}">${!items.length ? `<p class="lb-empty">${empty}</p>` : LIB.filt === 'all' && !q ? LIB_TYPES[LIB.tab].map(([t, l]) => { const g = items.filter((x) => libType(x) === t); return g.length ? `<h4 class="lb-sec">${l}<small>${g.length}</small></h4>${g.map(tile).join('')}` : ''; }).join('') : items.map(tile).join('')}</div>
     </div>`;
   if (searchHad) { const s = p.querySelector('.lb-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
 }
@@ -1030,7 +1068,7 @@ export const laptopRemote = {
 let paintQueued = false;
 function schedulePaint() { if (paintQueued) return; paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintChain(); renderDetail(); }); }
 function toggle(id) {
-  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', comp: 'compOn', amp: 'ampOn', cab: 'cabOn', delay: 'delayOn', reverb: 'reverbOn' }[id]; if (!key) return;
+  const key = isPedal(id) ? id + 'On' : { input: 'gateOn', comp: 'compOn', amp: 'ampOn', cab: 'cabOn', mod: 'modOn', delay: 'delayOn', reverb: 'reverbOn' }[id]; if (!key) return;
   setP(key, !S.p[key]); paintChain(); if (S.sel === id) renderDetail(); paintLib();
 }
 
@@ -1102,6 +1140,15 @@ function setSub(v) {
   const q = S.p.delayMs / (S.p.delaySub || 1);
   S.p.delaySub = v; setP('delayMs', Math.max(60, Math.min(1200, Math.round(q * v)))); renderDetail();
 }
+// Selector de tipo (modulación, delay, reverb): una fila de opciones encima de las perillas.
+const typeHtml = (k, names) => `<div class="seg type-seg" role="group" aria-label="Tipo">${names.map((l, i) => `<button type="button" class="chip${(S.p[k] | 0) === i ? ' on' : ''}" data-type="${k}" data-v="${i}">${l}</button>`).join('')}</div>`;
+function setType(k, v) {
+  if ((S.p[k] | 0) === v) return;
+  if (k === 'modType') { const p = MOD_TYPES[v][1]; Object.assign(S.p, p); send({ cmd: 'set', ...p }); }
+  setP(k, v);
+  if (k === 'modType' && !S.p.modOn) toggle('mod');
+  paintChain(); renderDetail();
+}
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
@@ -1151,7 +1198,15 @@ function renderDetail() {
     add('delayMod', 'Modulación', { min: 0, max: 100, step: 1, def: 20, fmt: fmtPct });
     add('delayRate', 'Velocidad', { min: 0.1, max: 5, step: 0.05, def: 0.55, fmt: (v) => String(Math.round(v * 100) / 100).replace('.', ',') + ' Hz' });
     add('delayDuck', 'Ducking', { min: 0, max: 100, step: 1, def: 0, fmt: fmtPct });
+    kEl.insertAdjacentHTML('beforebegin', typeHtml('delayType', DELAY_TYPES));
     kEl.insertAdjacentHTML('afterend', tapHtml());
+  } else if (b.id === 'mod') {
+    const t = S.p.modType | 0;
+    add('modRate', 'Velocidad', { min: 0.1, max: 10, step: 0.05, def: MOD_TYPES[t][1].modRate, fmt: fmtHz });
+    add('modDepth', 'Profundidad', { min: 0, max: 100, step: 1, def: MOD_TYPES[t][1].modDepth, fmt: fmtPct });
+    add('modMix', t >= 3 ? 'Intensidad' : 'Mezcla', { min: 0, max: 100, step: 1, def: MOD_TYPES[t][1].modMix, fmt: fmtPct });
+    if (t === 1 || t === 2) add('modFb', 'Realimentación', { min: 0, max: 90, step: 1, def: MOD_TYPES[t][1].modFb, fmt: fmtPct });
+    kEl.insertAdjacentHTML('beforebegin', typeHtml('modType', MOD_TYPES.map((x) => x[0])));
   } else if (b.id === 'reverb') {
     add('reverbDecay', 'Duración', { min: 0.5, max: 12, step: 0.1, def: 2.5, fmt: fmtS });
     add('reverbMix', 'Mezcla', { min: 0, max: 100, step: 1, def: 25, fmt: fmtPct });
@@ -1161,6 +1216,7 @@ function renderDetail() {
     add('reverbShimmer', 'Shimmer', { min: 0, max: 100, step: 1, def: 0, fmt: fmtPct });
     add('reverbLowCut', 'Corte graves', { min: 20, max: 800, step: 5, def: 200, fmt: hz });
     add('reverbDuck', 'Ducking', { min: 0, max: 100, step: 1, def: 0, fmt: fmtPct });
+    kEl.insertAdjacentHTML('beforebegin', typeHtml('reverbType', REVERB_TYPES));
   } else if (b.id === 'eq') {
     for (const [k, l] of [['bass', 'Graves'], ['lowMid', 'Barro'], ['mid', 'Medios'], ['highMid', 'Ataque'], ['treble', 'Agudos'], ['presence', 'Presencia'], ['air', 'Aire']]) add(k, l, dB12);
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
@@ -1171,6 +1227,7 @@ function renderDetail() {
   d.querySelector('[data-noise]')?.addEventListener('click', measureNoise);
   d.querySelector('[data-scan]')?.addEventListener('click', scanNoise);
   d.querySelectorAll('[data-sub]').forEach((x) => x.addEventListener('click', () => setSub(+x.dataset.sub)));
+  d.querySelectorAll('[data-type]').forEach((x) => x.addEventListener('click', () => setType(x.dataset.type, +x.dataset.v)));
   d.querySelectorAll('[data-lib]').forEach((x) => x.addEventListener('click', () => openLib(true, x.dataset.lib)));
   d.querySelectorAll('[data-store]').forEach((x) => x.addEventListener('click', () => openStore(x.dataset.store)));
   d.querySelectorAll('[data-look]').forEach((x) => x.addEventListener('click', () => {
@@ -1342,6 +1399,11 @@ function runFsAction(a, i, b, n, tot) {
 }
 // En PRESET con el modo portátil no se mueve nada (la pedalera debe ir en LIVE); en modo pedalera
 // la pestaña del preset la sigue app.js.
+// Cómo se abre el afinador desde la pedalera (según el mapa de los pies).
+function tunerFsHint() {
+  const k = FS_LETTERS.find((x) => fsMap[x] === 'tuner'); if (k) return ` · en la pedalera: pisa ${k}`;
+  const r = FS_LETTERS.find((x) => fsMap.re[x] === 'tuner'); return r ? ` · en la pedalera: repisa ${r}` : '';
+}
 function onPresetFs() { if (S.mode === 'laptop') fsPrev = null; }
 const fsHist = [];   // escena de antes de cada pisada reciente (para deshacer un B+C)
 
@@ -1410,6 +1472,7 @@ export function toggleTuner(v = !TUN.on) {
   if (v && !E) { toast('El afinador necesita el motor de audio, que no está disponible', true); return; }
   if (v && S.mode !== 'laptop') return;
   TUN.on = v; TUN.hz = 0; TUN.hist = [];
+  window.dispatchEvent(new CustomEvent('cuberig:tuner', { detail: v }));
   if (v) { if (S.running) send({ cmd: 'tuner', on: true }); else if (!S.starting) startAudio(); }
   else if (S.running) send({ cmd: 'tuner', on: false });
   paintTuner(); paintTop();
@@ -1434,7 +1497,7 @@ function paintTuner() {
       <div class="tn-note"><b data-tn-note>–</b><small data-tn-sol></small></div>
       <div class="tn-scale">${ticks}<span class="tn-lbl l">−50</span><span class="tn-lbl r">+50</span><i class="tn-needle"></i></div>
       <div class="tn-read"><span data-tn-cents></span><span data-tn-hz></span></div>
-      <p class="tn-hint">Toca una cuerda al aire. En la pedalera: pisa A tres veces seguidas para cerrarlo.</p>
+      <p class="tn-hint">Toca una cuerda al aire. En la pedalera: pisa cualquier pie para cerrarlo.</p>
     </div>`;
     el.addEventListener('click', (e) => { if (e.target.closest('[data-tn-close]') || e.target === el) toggleTuner(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && TUN.on) toggleTuner(false); });

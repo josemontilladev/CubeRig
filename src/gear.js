@@ -81,6 +81,8 @@ export function cablesSvg(board, chain) {
 const KNOB_LABEL = {
   gain: 'Ganancia', tone: 'Tono', volume: 'Volumen', mod: 'Mod', time: 'Tiempo', fb: 'Repet.', mix: 'Mezcla', reverb: 'Nivel',
   input: 'Entrada', gate: 'Puerta', pedalLevel: 'Nivel', ampLevel: 'Nivel', bass: 'Graves', mid: 'Medios', treble: 'Agudos', presence: 'Presencia',
+  pedal2Level: 'Nivel', pedal3Level: 'Nivel', compSustain: 'Sustain', compBlend: 'Mezcla', delayMs: 'Tiempo', delayFb: 'Repet.', delayMix: 'Mezcla',
+  reverbDecay: 'Duración', reverbMix: 'Mezcla', modRate: 'Velocidad', modDepth: 'Profund.', modMix: 'Mezcla',
 };
 const knob = ({ k, r }, cls = '') => `<span class="kw${cls}"><span class="kn mini" data-k="${k}" style="--r:${r}"><i></i></span><small>${esc(KNOB_LABEL[k] || k)}</small></span>`;
 const screws = '<i class="scr tl"></i><i class="scr tr"></i><i class="scr bl"></i><i class="scr br"></i>';

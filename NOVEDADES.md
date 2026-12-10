@@ -1,3 +1,9 @@
+- Bloque Mod nuevo en el modo portátil: chorus, flanger, phaser, trémolo o vibrato, con velocidad, profundidad y mezcla (y realimentación en flanger y phaser). Se puede arrastrar: después del ampli suena como en el loop de efectos, antes como un pedal.
+- Delay con cuatro tipos: cinta, analógico (más oscuro y saturado), digital (limpio) y modulado.
+- Reverb con cuatro tipos: hall, sala, plate y muelle.
+- La biblioteca se ordena por tipo: los pedales en boost, overdrive, distorsión y fuzz; los amplis en limpios, al romper, crunch y alta ganancia; los gabinetes por tamaño (1x12, 2x12, 4x12).
+- Con el afinador abierto la pedalera también se calla, para afinar sin que suene por los altavoces.
+
 - «Analizar ruido» en el bloque Entrada del modo portátil: con las cuerdas calladas mide el ruido que se oye mientras tocas, apaga un momento cada efecto y te dice cuál lo sube más y qué tocar para bajarlo. Al acabar todo queda como estaba.
 
 - El bloque de abajo del modo portátil tiene siempre la misma altura, la del gabinete, así no da saltos al cambiar de bloque.

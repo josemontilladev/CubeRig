@@ -507,6 +507,12 @@ window.addEventListener('cuberig:lib', (e) => {
     if (!document.body.classList.contains('mode-laptop')) { S.sel = 'cab'; paintSel(); useLibIr(key, true); }
   }, 350);
 });
+// Afinador abierto en modo portátil: la Cube Baby manda la guitarra a su salida por su cuenta. Se baja a 0 el volumen
+// de sus presets en vivo (sin guardar) mientras se afina y se devuelve al cerrar.
+window.addEventListener('cuberig:tuner', (e) => {
+  if (!dev.state.connected || !S.presets?.length) return;
+  S.presets.forEach((p, i) => dev.setLive(i, 'volume', e.detail ? 0 : p.volume));
+});
 window.addEventListener('cuberig:mode', (e) => { if (e.detail === 'laptop') offerNeutral(); if (e.detail === 'pedal') { renderAll(); if (dev.state.connected && !S.cabIrs.length) readCabs(); } });
 // Al pisar A, B o C la pedalera enciende o apaga sus secciones: CubeRig lo refleja.
 const FS_SW = { A: 'sw3', B: 'sw2', C: 'sw1' };

@@ -16,7 +16,7 @@
 //   {"cmd":"ir_clear"}
 //   {"cmd":"use","pedal":"<key>|null","pedal2":…,"pedal3":…,"amp":"<key>|null","cab":"<key>|null"}   cambia al instante
 //   {"cmd":"keep","nam":["<key>",…],"ir":["<key>",…]}    libera del almacén lo que no esté en la lista
-//   {"cmd":"set", "<clave>": valor, …}      (ver Params; ambiente: delayOn/Ms/Fb/Mix/Tone/Mod, reverbOn/Decay/Mix/Pre/Tone/Mod/Shimmer, pedalMix)
+//   {"cmd":"set", "<clave>": valor, …}      (ver Params; ambiente: delayOn/Ms/Fb/Mix/Tone/Mod, reverbOn/Decay/Mix/Pre/Tone/Mod/Shimmer, pedalMix); mod: modOn/Type/Rate/Depth/Mix/Fb; delayType, reverbType
 //   {"cmd":"measure"}     latencia real ida y vuelta (con el loopback de la pedalera)
 //   {"cmd":"tuner","on":true|false}   afinador: silencia la salida y manda {"ev":"tuner","hz","clarity","db"} 20 veces/s
 //   {"cmd":"quit"}
@@ -140,8 +140,13 @@ struct TapeDelay {
   int w = 0;
   float tSm = 0.38f * (float)SR;      // tiempo suavizado (muestras): al cambiarlo se desliza, como una cinta
   float lfo = 0, send = 0;
-  OnePole lp; float hpZ = 0;
-  inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod, float rateHz = 0.55f) {
+  OnePole lp, lp2; float hpZ = 0;
+  TapeDelay() { lp2.setHz(3200); }
+  // Tipo: 0 cinta, 1 analógico (oscuro y saturado), 2 digital (limpio y estable), 3 modulado (vaivén amplio).
+  inline float run(float x, bool on, float timeS, float fb, float toneHz, float mod, float rateHz = 0.55f, int type = 0) {
+    if (type == 1) { toneHz = std::min(toneHz, 2800.0f); mod *= 0.6f; }
+    else if (type == 2) { mod *= 0.08f; }
+    else if (type == 3) { mod = mod * 2.6f + 0.15f; }
     const float target = std::clamp(timeS, 0.02f, 2.5f) * (float)SR;
     tSm += (target - tSm) * 0.00012f;   // ~170 ms
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
@@ -151,10 +156,14 @@ struct TapeDelay {
     int i0 = (int)rp; float fr = rp - i0;
     float y = buf[i0 & (N - 1)] * (1 - fr) + buf[(i0 + 1) & (N - 1)] * fr;
     // Repeticiones: más oscuras cada vuelta (paso bajo), sin graves que embarren y saturación suave.
-    lp.setHz(toneHz);
+    lp.setHz(type == 2 ? toneHz * 1.8f : toneHz);
     float f = lp.run(y);
+    if (type == 1) f = lp2.run(f);
     hpZ += 0.016f * (f - hpZ); f -= hpZ;
-    float in = x * send + std::tanh(f * fb * 1.05f) / 1.05f;
+    float in;
+    if (type == 2) in = x * send + f * fb;
+    else if (type == 1) in = x * send + std::tanh(f * fb * 1.7f) / 1.6f;
+    else in = x * send + std::tanh(f * fb * 1.05f) / 1.05f;
     buf[w] = std::isfinite(in) ? in : 0.0f; w = (w + 1) & (N - 1);
     return y;
   }
@@ -175,6 +184,11 @@ struct HallReverb {
   std::vector<float> pre = std::vector<float>(8192, 0.0f); int pw = 0;
   Allpass ap[4] = {Allpass(142, 0.7f), Allpass(107, 0.7f), Allpass(379, 0.65f), Allpass(277, 0.65f)};
   float lastDecay = -1, lastTone = -1, send = 0, lfo = 0, lfo2 = 0, shFb = 0;
+  // Tipo: 0 hall, 1 sala (líneas cortas), 2 plate (denso y brillante), 3 muelle (corto, con dispersión).
+  int type = 0, rl[L] = {0}; float scl = 1.0f;
+  Allpass disp[10] = {Allpass(3, 0.6f), Allpass(4, 0.6f), Allpass(3, 0.6f), Allpass(5, 0.6f), Allpass(4, 0.6f),
+                      Allpass(3, 0.6f), Allpass(5, 0.6f), Allpass(4, 0.6f), Allpass(3, 0.6f), Allpass(4, 0.6f)};
+  OnePole springLp;
   // Shimmer: transpositor de octava (dos lecturas a doble velocidad con ventanas cruzadas) realimentado.
   static constexpr int SHN = 8192; std::vector<float> shb = std::vector<float>(SHN, 0.0f); int shw = 0; float shPh = 0;
   OnePole shLp; float shHpZ = 0;
@@ -191,10 +205,18 @@ struct HallReverb {
     }
     return acc * 0.7071f;
   }
-  HallReverb() { for (int k = 0; k < L; k++) line[k].assign(len[k] + 64, 0.0f); shLp.setHz(5000); }
-  inline float run(float x, bool on, float decayS, float preMs, float toneHz, float mod = 0.3f, float shim = 0.0f) {
-    if (decayS != lastDecay) { lastDecay = decayS; const float T = std::clamp(decayS, 0.2f, 20.0f); for (int k = 0; k < L; k++) gain[k] = std::pow(10.0f, -3.0f * len[k] / (T * (float)SR)); }
-    if (toneHz != lastTone) { lastTone = toneHz; for (int k = 0; k < L; k++) damp[k].setHz(toneHz); }
+  HallReverb() { for (int k = 0; k < L; k++) { line[k].assign(len[k] + 64, 0.0f); rl[k] = len[k]; } shLp.setHz(5000); springLp.setHz(4200); }
+  inline float run(float x, bool on, float decayS, float preMs, float toneHz, float mod = 0.3f, float shim = 0.0f, int ty = 0) {
+    ty = std::clamp(ty, 0, 3);
+    if (ty != type) {
+      type = ty; lastDecay = -1; lastTone = -1;
+      const float sc[4] = {1.0f, 0.34f, 0.58f, 0.22f};
+      scl = sc[ty]; for (int k = 0; k < L; k++) rl[k] = std::max(40, (int)(len[k] * sc[ty]) | 1);
+      const float g = ty == 2 ? 0.76f : 0.7f; for (int a = 0; a < 2; a++) ap[a].g = g;
+    }
+    if (decayS != lastDecay) { lastDecay = decayS; float T = std::clamp(decayS, 0.2f, 20.0f); if (ty == 1) T = std::min(T, 2.5f); else if (ty == 3) T = std::min(T, 4.0f);
+      for (int k = 0; k < L; k++) gain[k] = std::pow(10.0f, -3.0f * rl[k] / (T * (float)SR)); }
+    if (toneHz != lastTone) { lastTone = toneHz; const float th = std::min(toneHz * (ty == 2 ? 1.4f : 1.0f) / std::sqrt(scl), 16000.0f); for (int k = 0; k < L; k++) damp[k].setHz(th); }
     send += ((on ? 1.0f : 0.0f) - send) * 0.002f;
     pre[pw] = x * send; const int pd = (int)(std::clamp(preMs, 0.0f, 150.0f) * 0.001f * (float)SR);
     float in = pre[(pw - pd + 8192) & 8191]; pw = (pw + 1) & 8191;
@@ -204,15 +226,15 @@ struct HallReverb {
     // Lectura (dos líneas con un leve vaivén para que la cola no suene metálica).
     lfo += 2 * (float)PI * 0.3f / (float)SR; if (lfo > 2 * (float)PI) lfo -= 2 * (float)PI;
     lfo2 += 2 * (float)PI * 0.47f / (float)SR; if (lfo2 > 2 * (float)PI) lfo2 -= 2 * (float)PI;
-    const float dep = 2.0f + std::clamp(mod, 0.0f, 1.0f) * 28.0f;
+    const float dep = (2.0f + std::clamp(mod, 0.0f, 1.0f) * 28.0f) * (ty == 0 ? 1.0f : 0.4f);
     float o[L];
     for (int k = 0; k < L; k++) {
       const int n = (int)line[k].size();
       if (k < 4) {
         const float lf = k < 2 ? std::sin(lfo) : std::sin(lfo2);
-        float rp = pos[k] - len[k] - ((k & 1) ? -1 : 1) * dep * lf - (dep + 1.0f); while (rp < 0) rp += n;
+        float rp = pos[k] - rl[k] - ((k & 1) ? -1 : 1) * dep * lf - (dep + 1.0f); while (rp < 0) rp += n;
         int i0 = (int)rp; float fr = rp - i0; o[k] = line[k][i0 % n] * (1 - fr) + line[k][(i0 + 1) % n] * fr;
-      } else o[k] = line[k][(pos[k] - len[k] + n) % n];
+      } else o[k] = line[k][(pos[k] - rl[k] + n) % n];
     }
     // Hadamard 8×8 (rápida) normalizada.
     float h[L]; for (int k = 0; k < L; k++) h[k] = o[k];
@@ -225,7 +247,42 @@ struct HallReverb {
       out += (k & 1 ? -o[k] : o[k]);
     }
     shFb = out * 0.5f;
+    if (ty == 3) { for (auto& a : disp) out = a.run(out); out = springLp.run(out) * 1.1f; }
+    else if (ty == 1) out *= 1.25f;
     return out * 1.0f;
+  }
+};
+
+// Modulación: 0 chorus, 1 flanger, 2 phaser, 3 trémolo, 4 vibrato. Mono, con fundido al encender y apagar.
+struct ModFx {
+  static constexpr int N = 4096;
+  std::vector<float> buf = std::vector<float>(N, 0.0f); int w = 0;
+  float ph = 0, s = 0, fbZ = 0, apZ[6] = {0}, apX[6] = {0};
+  inline float tap(float dS) { float rp = (float)w - dS; while (rp < 0) rp += N; int i0 = (int)rp; float fr = rp - i0; return buf[i0 & (N - 1)] * (1 - fr) + buf[(i0 + 1) & (N - 1)] * fr; }
+  inline float run(float x, bool on, int type, float rateHz, float depth, float mix, float fb) {
+    s += ((on ? 1.0f : 0.0f) - s) * 0.002f;
+    if (!on && s < 1e-4f) { buf[w] = x; w = (w + 1) & (N - 1); fbZ = 0; return x; }
+    ph += 2 * (float)PI * std::clamp(rateHz, 0.05f, 12.0f) / (float)SR; if (ph > 2 * (float)PI) ph -= 2 * (float)PI;
+    const float l = std::sin(ph), u = 0.5f + 0.5f * l, ms = 0.001f * (float)SR;
+    float y = x;
+    switch (type) {
+      case 0: { buf[w] = x; const float a = tap((7.0f + depth * 5.0f * u) * ms), b = tap((11.0f + depth * 4.0f * (0.5f + 0.5f * std::cos(ph))) * ms);
+                y = x * (1 - 0.5f * mix) + (a + b) * 0.42f * mix; break; }
+      case 1: { const float wet = tap((0.25f + depth * 4.0f * u) * ms);
+                const float in = x + wet * std::clamp(fb, -0.9f, 0.9f); buf[w] = std::isfinite(in) ? in : 0.0f;
+                y = x * (1 - 0.5f * mix) + wet * 0.5f * mix; break; }
+      case 2: { const float fc = 180.0f * std::pow(2.0f, (1.0f + depth * 3.5f) * u);
+                const float t = std::tan((float)PI * std::min(fc, 9000.0f) / (float)SR), c = (t - 1) / (t + 1);
+                float v = x + fbZ * std::clamp(fb, 0.0f, 0.85f);
+                for (int k = 0; k < 6; k++) { const float o = c * v + apX[k] - c * apZ[k]; apX[k] = v; apZ[k] = o; v = o; }
+                fbZ = std::isfinite(v) ? v : 0.0f; buf[w] = x;
+                y = x * (1 - 0.5f * mix) + v * 0.5f * mix; break; }
+      case 3: { buf[w] = x; const float sq = std::tanh(l * 2.5f) / std::tanh(2.5f);   // seno algo cuadrado, como un ampli
+                const float g = 1 - depth * (0.5f + 0.5f * sq); y = x * (1 - mix) + x * g * mix; break; }
+      default: { buf[w] = x; const float wet = tap((5.0f + depth * 3.0f * l) * ms); y = x * (1 - mix) + wet * mix; break; }
+    }
+    w = (w + 1) & (N - 1);
+    return x + (y - x) * s;
   }
 };
 
@@ -244,7 +301,7 @@ struct Params {
   std::atomic<float> bass{0}, mid{0}, treble{0}, presence{0};
   std::atomic<float> ampLevel{0};                  // ajuste fino del usuario por modelo (dB)
   std::atomic<float> pedLevel[3] = {0.0f, 0.0f, 0.0f};
-  // Orden de la cadena: bloques de 4 bits (0 pedal, 1 amp, 2 cab, 3 EQ, 4 pedal2, 5 pedal3), el primero
+  // Orden de la cadena: bloques de 4 bits (0 pedal, 1 amp, 2 cab, 3 EQ, 4 pedal2, 5 pedal3, 6 mod), el primero
   // en los bits bajos; 0xF marca el final.
   std::atomic<uint32_t> order{0xFFFF3210u};
   std::atomic<bool> eqDirty{true};
@@ -266,6 +323,9 @@ struct Params {
   // Mezcla limpia de cada pedal (100 = solo el pedal) y reverb con modulación y «shimmer» (octava arriba).
   std::atomic<float> pedMix[3] = {100.0f, 100.0f, 100.0f};
   std::atomic<float> reverbMod{30}, reverbShimmer{0};
+  // Modulación (bloque «mod») y tipos de delay y reverb.
+  std::atomic<bool> modOn{false};
+  std::atomic<float> modType{0}, modRate{0.8f}, modDepth{50}, modMix{50}, modFb{0}, delayType{0}, reverbType{0};
 };
 
 // Almacén de modelos e IR ya cargados (solo lo toca el hilo de control). Lo que suena
@@ -309,6 +369,7 @@ struct Engine {
   float fadeG = 1;
   std::vector<double> bufA, bufB, bufC;
   TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0;
+  ModFx mod;
   float cEnv = -120, cGr = 1, sComp = 0;   // compresor: detector (dB), ganancia y fundido de encendido
   std::atomic<float> compGrDb{0};
   std::vector<float> mono;
@@ -534,6 +595,12 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
           cur[i] = E.highCut.run(E.lowCut.run(x));
         }
         break;
+      case 6: {
+        const bool mOn = E.p.modOn.load(); const int mt = std::clamp((int)std::lround(E.p.modType.load()), 0, 4);
+        const float mr = E.p.modRate.load(), md = std::clamp(E.p.modDepth.load(), 0.0f, 100.0f) * 0.01f;
+        const float mm = std::clamp(E.p.modMix.load(), 0.0f, 100.0f) * 0.01f, mf = std::clamp(E.p.modFb.load(), -90.0f, 90.0f) * 0.01f;
+        for (int i = 0; i < n; i++) cur[i] = E.mod.run((float)cur[i], mOn, mt, mr, md, mm, mf);
+        break; }
       case 3:
         for (int i = 0; i < n; i++) cur[i] = E.airQ.run(E.presence.run(E.highMidQ.run(E.treble.run(E.mid.run(E.lowMidQ.run(E.bass.run((float)cur[i])))))));
         break;
@@ -556,6 +623,7 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
   if (dLc != E.dlyHpHz) { E.dlyHpHz = dLc; E.dlyHp.set("hp", dLc, 0.707, 0); }
   if (rLc != E.revHpHz) { E.revHpHz = rLc; E.revHp.set("hp", rLc, 0.707, 0); }
   const float dDuck = std::clamp(E.p.delayDuck.load(), 0.0f, 100.0f) * 0.01f, rDuck = std::clamp(E.p.reverbDuck.load(), 0.0f, 100.0f) * 0.01f, dRate = E.p.delayRate.load();
+  const int dType = std::clamp((int)std::lround(E.p.delayType.load()), 0, 3), rType = std::clamp((int)std::lround(E.p.reverbType.load()), 0, 3);
   const float duA = 1 - std::exp(-1.0f / (0.005f * (float)SR)), duR = 1 - std::exp(-1.0f / (0.35f * (float)SR));
   for (int i = 0; i < n; i++) {
     float x = (float)cur[i];
@@ -569,8 +637,8 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
       const float ax = std::fabs(x); E.duckEnv += (ax - E.duckEnv) * (ax > E.duckEnv ? duA : duR);
       const float lvl = std::clamp((20.0f * std::log10(E.duckEnv + 1e-9f) + 50.0f) / 35.0f, 0.0f, 1.0f);
       E.sDuckD = 1 - dDuck * 0.85f * lvl; E.sDuckR = 1 - rDuck * 0.85f * lvl;
-      if (dActive) x += E.dlyHp.run(E.dly.run(x, dOn, dTime, dFb, dTone, dMod, dRate)) * E.sDMix * E.sDuckD;
-      if (rActive) x += E.revHp.run(E.rev.run(x, rOn, rDecay, rPre, rTone, rMod, rShim)) * E.sRMix * E.sDuckR;
+      if (dActive) x += E.dlyHp.run(E.dly.run(x, dOn, dTime, dFb, dTone, dMod, dRate, dType)) * E.sDMix * E.sDuckD;
+      if (rActive) x += E.revHp.run(E.rev.run(x, rOn, rDecay, rPre, rTone, rMod, rShim, rType)) * E.sRMix * E.sDuckR;
     }
     E.sVol += (volT - E.sVol) * sm;
     x *= E.sVol;
@@ -829,14 +897,14 @@ static void loadIr(const json& c) {
 // Cambio de escena: apunta cada bloque a una entrada del almacén (o a nada).
 // Lo que va a empezar a sonar se deja limpio antes (sin restos de la última vez que sonó).
 // Orden de la cadena: «amp», «cab» y «eq» una vez cada uno; los pedales («pedal», «pedal2»,
-// «pedal3») son opcionales. Devuelve false si la lista no vale.
+// «pedal3») y la modulación («mod») son opcionales. Devuelve false si la lista no vale.
 static bool parseOrder(const json& l, uint32_t& out) {
   if (!l.is_array()) return false;
-  static const char* names[6] = {"pedal", "amp", "cab", "eq", "pedal2", "pedal3"};
+  static const char* names[7] = {"pedal", "amp", "cab", "eq", "pedal2", "pedal3", "mod"};
   uint32_t o = 0xFFFFFFFFu; int seen = 0, k = 0;
   for (auto& v : l) {
-    if (!v.is_string() || k >= 6) return false;
-    int id = -1; for (int j = 0; j < 6; j++) if (v.get<std::string>() == names[j]) id = j;
+    if (!v.is_string() || k >= 7) return false;
+    int id = -1; for (int j = 0; j < 7; j++) if (v.get<std::string>() == names[j]) id = j;
     if (id < 0 || (seen & (1 << id))) return false;
     seen |= 1 << id; o = (o & ~(0xFu << (k * 4))) | ((uint32_t)id << (k * 4)); k++;
   }
@@ -932,6 +1000,8 @@ static void setParams(const json& c) {
   f("cabLevel", E.p.cabLevel); f("lowMid", E.p.lowMid); f("highMid", E.p.highMid); f("air", E.p.air);
   f("delayLowCut", E.p.delayLowCut); f("delayDuck", E.p.delayDuck); f("delayRate", E.p.delayRate); f("reverbLowCut", E.p.reverbLowCut); f("reverbDuck", E.p.reverbDuck);
   f("pedalMix", E.p.pedMix[0]); f("pedal2Mix", E.p.pedMix[1]); f("pedal3Mix", E.p.pedMix[2]); f("reverbMod", E.p.reverbMod); f("reverbShimmer", E.p.reverbShimmer);
+  b("modOn", E.p.modOn); f("modType", E.p.modType); f("modRate", E.p.modRate); f("modDepth", E.p.modDepth); f("modMix", E.p.modMix); f("modFb", E.p.modFb);
+  f("delayType", E.p.delayType); f("reverbType", E.p.reverbType);
   f("reverbDecay", E.p.reverbDecay); f("reverbMix", E.p.reverbMix); f("reverbPre", E.p.reverbPre); f("reverbTone", E.p.reverbTone);
   uint32_t o;
   if (c.contains("order") && parseOrder(c["order"], o) && o != E.p.order.load()) { Engine::Pending v; v.order = o; v.mask = 32; postPending(v); }

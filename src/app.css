@@ -1037,3 +1037,11 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 /* Mismo alto en todos los bloques (el del gabinete), para que el panel no salte al cambiar de bloque. */
 #lt-detail.detail { min-height: calc(clamp(78px, 6vw, 120px) + 130px); }
 @media (max-width: 1180px), (max-height: 720px) { #lt-detail.detail { min-height: 218px; } }
+/* «Analizar ruido»: resultado debajo de los botones de la puerta. */
+.scan { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-width: 720px; }
+.scan-head { margin: 0; color: var(--dim); font-size: 13px; }
+.scan-head b { color: var(--text); font-weight: 600; }
+.scan ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.scan li { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--dim); }
+.scan li b { flex: none; min-width: 64px; color: var(--text); font-weight: 600; }
+.scan .note { margin: 0; }

@@ -364,6 +364,46 @@ function measureNoise() {
     toast(`Ruido en ${Math.round(NOISE.pk)} dB · puerta a ${th} dB en todas las escenas`);
   }, 2500);
 }
+// «Analizar ruido»: con las cuerdas calladas, abre la puerta un momento (así suena el ruido mientras tocas)
+// y mide el que sale con la escena entera y con cada bloque apagado. Dice qué bloque sube más el ruido.
+// Al acabar todo vuelve como estaba.
+const SCAN = { on: false, acc: null, res: null };
+const SCAN_BLOCKS = [['compOn', 'Comp', 'comp'], ['pedalOn', 'Pedal', 'pedal'], ['pedal2On', 'Pedal 2', 'pedal2'], ['pedal3On', 'Pedal 3', 'pedal3'], ['delayOn', 'Delay', 'delay'], ['reverbOn', 'Reverb', 'reverb']];
+const SCAN_TIPS = { comp: 'baja su Sustain o apágalo: el compresor sube el ruido tanto como la guitarra en las pausas', pedal: 'baja su Drive o Nivel, o cambia a un pedal más limpio', pedal2: 'baja su Drive o Nivel', pedal3: 'baja su Drive o Nivel', delay: 'baja su Mezcla o Repeticiones, o el Tono', reverb: 'baja su Mezcla o el Tono; el Shimmer también sube el soplido' };
+async function scanNoise() {
+  if (!S.running || SCAN.on || NOISE.on) return;
+  SCAN.on = true; SCAN.res = null; renderDetail();
+  toast('Analizando el ruido: no toques las cuerdas unos segundos');
+  const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+  const pow = (v) => (v.length ? 10 * Math.log10(v.reduce((a, x) => a + Math.pow(10, x / 10), 0) / v.length) : -120);
+  const grab = async (ms) => { SCAN.acc = { out: [], in: [] }; await wait(ms); const a = SCAN.acc; SCAN.acc = null; return { out: pow(a.out), in: pow(a.in) }; };
+  try {
+    send({ cmd: 'set', gateOn: false });
+    await wait(500);
+    const base = await grab(1000);
+    const parts = [];
+    for (const [k, name, id] of SCAN_BLOCKS) {
+      if (!S.p[k]) continue;
+      if (PEDALS.includes(id) && !(S.order.includes(id) && S[id]?.key)) continue;
+      send({ cmd: 'set', [k]: false }); await wait(500);
+      const m = await grab(700);
+      send({ cmd: 'set', [k]: true }); await wait(250);
+      parts.push({ name, id, db: Math.round((base.out - m.out) * 10) / 10 });
+    }
+    SCAN.res = { at: S.sc.active, in: base.in, out: base.out, parts: parts.sort((a, b) => b.db - a.db) };
+    if (base.in > -45) SCAN.res.playing = true;
+  } finally { send({ cmd: 'set', ...S.p, master }); SCAN.on = false; renderDetail(); }
+}
+function scanReport() {
+  const R = SCAN.res; if (!R || R.at !== S.sc.active) return '';
+  const r1 = (v) => String(Math.round(v)).replace('-', '−');
+  if (R.playing) return '<div class="scan"><p class="note">Llegaba señal fuerte por la entrada: se estaba tocando. Calla las cuerdas con la mano y repite.</p></div>';
+  const top = R.parts.filter((p) => p.db >= 1);
+  const rows = top.map((p) => `<li><b>${esc(p.name)}</b><span>sube el ruido ${String(p.db).replace('.', ',')} dB · ${SCAN_TIPS[p.id]}</span></li>`).join('');
+  const src = R.in > -66 ? `La entrada ya llega con bastante ruido (${r1(R.in)} dB): revisa cable, tierra y el volumen de la guitarra; los presets de la pedalera deben ser los limpios.` : 'El resto del ruido viene de la entrada y de la ganancia del ampli: bajar Ganancia o los Agudos y la Presencia del ampli lo reduce.';
+  return `<div class="scan"><p class="scan-head">Ruido mientras tocas en esta escena: <b>${r1(R.out)} dB</b> a la salida · entrada ${r1(R.in)} dB</p>
+    ${rows ? `<ul>${rows}</ul>` : '<p class="note">Ningún efecto sube el ruido de forma notable.</p>'}<p class="note">${src} En las pausas lo corta la puerta.</p></div>`;
+}
 async function removeBank() {
   if (banks() < 2) return;
   const b = bankOf(S.sc.active);
@@ -393,7 +433,7 @@ E?.on((ev) => {
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
   else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); }
   else if (ev.ev === 'tuner') onTuner(ev);
-  else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); if (NOISE.on) NOISE.pk = Math.max(NOISE.pk, ev.in); }
+  else if (ev.ev === 'meter') { S.meter = ev; paintMeters(); if (NOISE.on) NOISE.pk = Math.max(NOISE.pk, ev.in); if (SCAN.acc) { SCAN.acc.out.push(ev.out); SCAN.acc.in.push(ev.in); } }
   else if (ev.ev === 'nam' || ev.ev === 'ir') {
     if (ev.ev === 'nam' && !ev.ok) toast('No se pudo cargar el modelo: ' + (ev.message || ''), true);
     if (ev.ev === 'ir' && !ev.ok && !ev.cleared) toast('No se pudo cargar la IR: ' + (ev.message || ''), true);
@@ -1093,7 +1133,7 @@ function renderDetail() {
     add('gateHold', 'Mantener', { min: 0, max: 1000, step: 5, def: 150, fmt: fmtMs });
     add('gateRelease', 'Cierre', { min: 10, max: 1000, step: 5, def: 150, fmt: fmtMs });
     add('gateRange', 'Atenuación', { min: -90, max: -6, step: 1, def: -80, fmt: (v) => v + ' dB' });
-    kEl.insertAdjacentHTML('afterend', `<div class="tap-row"><button type="button" class="btn btn-ghost" data-noise${S.running && !NOISE.on ? '' : ' disabled'}>${icon('gate')}${NOISE.on ? 'Midiendo… no toques' : 'Medir ruido'}</button><span class="note">${S.running ? 'Silencia las cuerdas: deja el umbral justo encima del ruido, en todas las escenas' : 'Enciende el audio para medir el ruido'}</span></div>`);
+    kEl.insertAdjacentHTML('afterend', `<div class="tap-row"><button type="button" class="btn btn-ghost" data-noise${S.running && !NOISE.on ? '' : ' disabled'}>${icon('gate')}${NOISE.on ? 'Midiendo… no toques' : 'Medir ruido'}</button><button type="button" class="btn btn-ghost" data-scan${S.running && !SCAN.on && !NOISE.on ? '' : ' disabled'}>${icon('search')}${SCAN.on ? 'Analizando… no toques' : 'Analizar ruido'}</button><span class="note">${S.running ? 'Silencia las cuerdas: deja el umbral justo encima del ruido, en todas las escenas' : 'Enciende el audio para medir el ruido'}</span></div>${scanReport()}`);
   } else if (b.id === 'comp') {
     add('compSustain', 'Sustain', { min: 0, max: 100, step: 1, def: 40, fmt: fmtPct });
     add('compAttack', 'Ataque', { min: 1, max: 50, step: 1, def: 10, fmt: fmtMs });
@@ -1129,6 +1169,7 @@ function renderDetail() {
   d.querySelectorAll('[data-onoff]').forEach((x) => x.addEventListener('click', () => toggle(x.dataset.onoff)));
   d.querySelector('[data-tap]')?.addEventListener('pointerdown', tapTempo);
   d.querySelector('[data-noise]')?.addEventListener('click', measureNoise);
+  d.querySelector('[data-scan]')?.addEventListener('click', scanNoise);
   d.querySelectorAll('[data-sub]').forEach((x) => x.addEventListener('click', () => setSub(+x.dataset.sub)));
   d.querySelectorAll('[data-lib]').forEach((x) => x.addEventListener('click', () => openLib(true, x.dataset.lib)));
   d.querySelectorAll('[data-store]').forEach((x) => x.addEventListener('click', () => openStore(x.dataset.store)));

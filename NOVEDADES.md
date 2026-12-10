@@ -1,3 +1,5 @@
+- «Analizar ruido» en el bloque Entrada del modo portátil: con las cuerdas calladas mide el ruido que se oye mientras tocas, apaga un momento cada efecto y te dice cuál lo sube más y qué tocar para bajarlo. Al acabar todo queda como estaba.
+
 - El bloque de abajo del modo portátil tiene siempre la misma altura, la del gabinete, así no da saltos al cambiar de bloque.
 
 - CubeRig se abre maximizado, ocupando toda la pantalla. Al restaurar la ventana vuelve a su tamaño normal.

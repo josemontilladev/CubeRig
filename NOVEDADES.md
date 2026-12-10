@@ -1,3 +1,5 @@
+- Puerta de ruido de dos puntos: decide con la guitarra limpia, como siempre, y ahora también atenúa después del pedal y el ampli. Al dejar de tocar, en las escenas con mucha ganancia el silencio pasa de unos −120 dB a menos de −165 dB. Las notas se apagan igual de naturales y no añade latencia.
+
 - Al pulsar «In» en la cadena se abre el bloque Entrada, con el nivel de la guitarra de esa escena (como «Out» abre el volumen master).
 
 - Si la Cube Baby se desconecta o se apaga y se vuelve a encender, CubeRig reinicia su audio solo. Antes el audio se quedaba mudo sin avisar y solo se oía la pedalera (sin la modulación ni los cambios de CubeRig).

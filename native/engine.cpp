@@ -433,6 +433,7 @@ struct Engine {
   int fadeState = 0;   // 0 nada, 1 bajando, 2 subiendo
   float fadeG = 1;
   std::vector<double> bufA, bufB, bufC;
+  std::vector<float> gPost;   // ganancia de la puerta por muestra, para el segundo punto (después del ampli)
   TapeDelay dly; HallReverb rev; float sDMix = 0, sRMix = 0; bool dClr = true, rClr = true;
   ModFx mod;
   float cEnv = -120, cGr = 1, sComp = 0;   // compresor: detector (dB), ganancia y fundido de encendido
@@ -604,6 +605,8 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
       E.gGain += (tgt - E.gGain) * (tgt > E.gGain ? gA : gR);
     } else E.gGain = 1;
     E.bufA[i] = x * E.gGain;
+    // Segundo punto: deja pasar la caída natural (hasta −20 dB) y luego atenúa también el ruido que suben pedales y ampli.
+    E.gPost[i] = gateOn ? std::min(1.0f, E.gGain * 10.0f) : 1.0f;
   }
   E.gateOpenFlag = E.gGain > 0.5f;
 
@@ -671,6 +674,9 @@ static void processBlock(const float* in, int inCh, float* out, int outCh, ma_ui
         break;
     }
   }
+
+  // 2b) puerta de dos puntos: la misma decisión (tomada con la guitarra limpia) se aplica después del ampli.
+  for (int i = 0; i < n; i++) cur[i] *= E.gPost[i];
 
   // 3) fundido de cambio de escena, volumen y limitador
   if (E.fadeState == 0 && E.pend.load(std::memory_order_acquire)) E.fadeState = 1;
@@ -1224,7 +1230,7 @@ static void meterThread() {
 int main() {
   SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
   std::ios::sync_with_stdio(false);
-  E.bufA.assign(MAXF, 0.0); E.bufB.assign(MAXF, 0.0); E.bufC.assign(MAXF, 0.0);
+  E.bufA.assign(MAXF, 0.0); E.bufB.assign(MAXF, 0.0); E.bufC.assign(MAXF, 0.0); E.gPost.assign(MAXF, 1.0f);
   rebuildEq();
   std::thread(meterThread).detach();
   send({{"ev", "ready"}, {"version", "0.1.0"}});

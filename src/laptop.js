@@ -42,8 +42,8 @@ const BLOCKS = [
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
   { id: 'out', name: 'Salida', kind: 'stomp', desc: 'Volumen master: sube o baja todas las escenas y bancos a la vez, sin cambiar cómo suenan entre ellas. Un limitador a −1 dBFS evita que sature.' },
   { id: 'mod', name: 'Mod', kind: 'stomp', desc: 'Modulación: chorus, flanger, phaser, trémolo, vibrato, rotativo, uni-vibe, trémolo armónico o auto-wah. Arrástralo para cambiarlo de sitio: después del ampli suena como en el loop de efectos; antes, como un pedal delante del ampli.' },
-  { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay al final de la cadena: de cinta, analógico (oscuro y saturado), digital (limpio) o modulado. Las repeticiones siguen sonando al cambiar de escena o al apagarlo. «Tap» marca el tempo con la subdivisión elegida.' },
-  { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb después del delay: hall amplio, sala, plate o muelle como el de un ampli. La cola sigue sonando al cambiar de escena o al apagarla.' },
+  { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay al final de la cadena: de cinta, analógico (oscuro y saturado), digital (limpio), modulado, reverso o lo-fi. Al apagarlo, o al pasar a una escena sin delay, las repeticiones se cortan. «Tap» marca el tempo con la subdivisión elegida.' },
+  { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb después del delay: hall amplio, sala, plate, muelle como el de un ampli, gated o ambiente. Al apagarla, o al pasar a una escena sin reverb, la cola se corta.' },
 ];
 // Ambiente: siempre al final de la cadena (no se reordena).
 const AMBIENT = ['delay', 'reverb'];
@@ -516,12 +516,17 @@ function copyScene(from, to) {
   toast(`${sceneLabel(from)} copiada en ${sceneLabel(to)} · ya estás en ella`);
 }
 
+let autoRunDone = false;
 E?.on((ev) => {
   if (ev.ev === 'ready') {
     send({ cmd: 'devices' }); pushAll();
     autoSoundBanks();
   }
-  else if (ev.ev === 'devices') { S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop(); }
+  else if (ev.ev === 'devices') {
+    S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop();
+    // Al abrir CubeRig: si el audio estaba encendido la última vez, arranca solo (para el directo).
+    if (!autoRunDone) { autoRunDone = true; if (ld('cuberig.lt.autorun', false) && S.mode === 'laptop' && !S.running && !S.starting) setTimeout(() => { if (!S.running && !S.starting) startAudio(); }, 800); }
+  }
   else if (ev.ev === 'started') { S.running = true; S.starting = false; S.started = ev; if (TUN.on) send({ cmd: 'tuner', on: true }); paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); toast('Audio en marcha · ' + latencyText()); }
   else if (ev.ev === 'stopped') { S.running = false; S.started = null; paintTop(); paintChain(); if (S.mode === 'laptop') renderDetail(); paintTunerValue(); }
   else if (ev.ev === 'tuner') onTuner(ev);
@@ -740,7 +745,7 @@ function paintTop() {
     </div>
     <button type="button" class="btn btn-ghost btn-t3k lt-store" data-act="store" title="Buscar y descargar pedales y amplis NAM en TONE3000 sin salir de CubeRig"><img class="t3k" src="t3k.svg" alt="TONE3000"><span class="lbl">Sonidos</span></button>`;
   t.querySelectorAll('[data-cfg]').forEach((s) => s.addEventListener('change', () => { S.cfg[s.dataset.cfg] = s.value; sv('cuberig.lt.cfg', S.cfg); if (S.running) startAudio(); else paintTop(); }));
-  t.querySelector('[data-act="power"]')?.addEventListener('click', () => (S.running ? stopAudio() : startAudio()));
+  t.querySelector('[data-act="power"]')?.addEventListener('click', () => { sv('cuberig.lt.autorun', !S.running); return S.running ? stopAudio() : startAudio(); });
   t.querySelector('[data-act="measure"]')?.addEventListener('click', measure);
   t.querySelector('[data-act="tuner"]')?.addEventListener('click', () => toggleTuner());
   t.querySelector('[data-act="store"]')?.addEventListener('click', () => openStore('pedal'));
@@ -1233,7 +1238,7 @@ export const laptopRemote = {
     } else if (c.t === 'lt.order') setOrder(c.order);
     else if (c.t === 'lt.scene' && Number.isInteger(c.i)) { setScene(c.i, 'phone'); return; }
     else if (c.t === 'lt.bank' && (c.d === 1 || c.d === -1)) { if (banks() > 1) goBank(c.d); return; }
-    else if (c.t === 'lt.power') { if (S.running) stopAudio(); else if (!S.starting) startAudio(); return; }
+    else if (c.t === 'lt.power') { sv('cuberig.lt.autorun', !S.running); if (S.running) stopAudio(); else if (!S.starting) startAudio(); return; }
     else return;
     if (S.mode === 'laptop') schedulePaint();
   },
@@ -1321,6 +1326,28 @@ function setType(k, v) {
   if (k === 'modType' && !S.p.modOn) toggle('mod');
   paintChain(); renderDetail();
 }
+// Vista «Pedales»: las perillas del bloque elegido van en un frontal de equipo (placa del ampli o del pedal),
+// con su interruptor y su nombre a la izquierda, el rótulo encima de cada perilla y el valor en una ventanita.
+const DARK_AMP = new Set(['metal']);
+function faceplate(b, kEl) {
+  const id = b.id, m = NAM_SLOTS.includes(id) ? S[id] : null;
+  let cls = 'face-fx', color = catOf(id)?.color || '#8b9095', ink = '', title = b.name, sub = b.name;
+  if (id === 'amp' && m) { const lk = ampLook(m); cls = 'face-amp amp-' + lk; if (DARK_AMP.has(lk)) ink = 'light'; title = m.meta?.gear || shortName(m); sub = 'Amplificador'; }
+  else if (isPedal(id) && m) { const L = PEDAL_LOOKS[pedalLook(m)]; cls = 'face-ped'; color = L?.color || color; title = m.meta?.gear || shortName(m); sub = b.name; }
+  else if (id === 'cab') { cls = 'face-dark'; ink = 'light'; title = S.cab?.name || 'Gabinete'; sub = 'Gabinete'; }
+  else if (id === 'input' || id === 'out') { cls = 'face-dark'; ink = 'light'; title = id === 'out' ? 'Master' : 'Entrada y puerta'; sub = id === 'out' ? 'Salida' : 'Guitarra'; }
+  else if (id === 'mod') title = MOD_TYPES[S.p.modType | 0][0];
+  else if (id === 'delay') title = 'Delay ' + DELAY_TYPES[S.p.delayType | 0].toLowerCase();
+  else if (id === 'reverb') title = 'Reverb ' + REVERB_TYPES[S.p.reverbType | 0].toLowerCase();
+  else if (id === 'comp') title = 'Compresor';
+  else if (id === 'eq') title = 'Ecualizador';
+  const sw = id === 'eq' || id === 'out' ? '' : `<button type="button" class="face-sw${isOn(b) ? ' on' : ''}" data-onoff="${id}" aria-label="Encender o apagar ${esc(b.name)}" title="${isOn(b) ? 'Encendido' : 'Apagado'}"><i></i></button>`;
+  const f = document.createElement('div');
+  f.className = `face ${cls}${ink ? ' ink-' + ink : ''}${isOn(b) || !sw ? '' : ' off'}`;
+  if (/face-(ped|fx)/.test(cls)) f.style.setProperty('--fc', color);
+  f.innerHTML = `<div class="face-id">${sw}<b title="${esc(title)}">${esc(title)}</b><small>${esc(sub)}</small></div>`;
+  kEl.replaceWith(f); f.append(kEl);
+}
 function renderDetail() {
   const d = $('#lt-detail'); if (!d) return;
   const b = BLOCKS.find((x) => x.id === S.sel);
@@ -1392,6 +1419,7 @@ function renderDetail() {
     for (const [k, l] of [['bass', 'Graves'], ['lowMid', 'Barro'], ['mid', 'Medios'], ['highMid', 'Ataque'], ['treble', 'Agudos'], ['presence', 'Presencia'], ['air', 'Aire']]) add(k, l, dB12);
     add('volume', 'Volumen', { min: -40, max: 6, step: 0.5, def: -6, fmt: fmtDb });
   }
+  if (kEl && document.body.classList.contains('view-real')) faceplate(b, kEl);
   d.querySelector('[data-fixorder]')?.addEventListener('click', () => { const o = S.order.filter((x) => x !== 'cab'); o.splice(o.indexOf('amp') + 1, 0, 'cab'); setOrder(o); renderDetail(); });
   d.querySelectorAll('[data-onoff]').forEach((x) => x.addEventListener('click', () => toggle(x.dataset.onoff)));
   d.querySelector('[data-tap]')?.addEventListener('pointerdown', tapTempo);
@@ -1736,7 +1764,7 @@ export function initLaptop({ toast: t }) {
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   window.addEventListener('drop', (e) => { if (onWindowDrop(e)) e.stopImmediatePropagation(); }, true);
   window.addEventListener('resize', () => requestAnimationFrame(() => { drawCables(); fitLib(); }));
-  window.addEventListener('cuberig:view', () => { if (S.mode === 'laptop') paintChain(); });
+  window.addEventListener('cuberig:view', () => { if (S.mode === 'laptop') { paintChain(); renderDetail(); } });
   new ResizeObserver(() => requestAnimationFrame(drawCables)).observe($('#lt-board'));
   if (!E) { S.engineOk = false; }
   else send({ cmd: 'devices' });   // arranca el motor (y con «ready» se le pasan ajustes y modelos)

@@ -1,3 +1,9 @@
+- Vista de pedales renovada: cada pieza del tablero lleva su tipo arriba y el modelo abajo, la pieza elegida brilla, y al abrirla aparece su panel de equipo grande con los mandos, el valor de cada uno en su cajita y un interruptor de encendido.
+
+- Si el audio estaba encendido al cerrar CubeRig, al abrirlo arranca solo (modo portátil). Si lo apagaste con el botón, se queda apagado.
+
+- Las descripciones de Delay y Reverb ya dicen que al apagarlos su cola se corta, y nombran los tipos nuevos.
+
 - Puerta de ruido de dos puntos: decide con la guitarra limpia, como siempre, y ahora también atenúa después del pedal y el ampli. Al dejar de tocar, en las escenas con mucha ganancia el silencio pasa de unos −120 dB a menos de −165 dB. Las notas se apagan igual de naturales y no añade latencia.
 
 - Al pulsar «In» en la cadena se abre el bloque Entrada, con el nivel de la guitarra de esa escena (como «Out» abre el volumen master).

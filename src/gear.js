@@ -88,6 +88,8 @@ const knob = ({ k, r }, cls = '') => `<span class="kw${cls}"><span class="kn min
 const screws = '<i class="scr tl"></i><i class="scr tr"></i><i class="scr bl"></i><i class="scr br"></i>';
 const corners = '<i class="cor tl"></i><i class="cor tr"></i><i class="cor bl"></i><i class="cor br"></i>';
 const jacks = '<i class="sj in" aria-hidden="true"></i><i class="sj out" aria-hidden="true"></i>';
+// Rótulos de la tabla: qué es (encima) y qué modelo o ajuste lleva (debajo, en su color).
+const labels = (top, bot) => `<span class="rl-top">${esc(top)}</span>${bot ? `<span class="rl-bot" title="${esc(bot)}">${esc(bot)}</span>` : ''}`;
 const footswitch = (toggle, name) => (toggle ? `<span class="switch" data-toggle="${toggle}" role="button" aria-label="Encender o apagar ${esc(name)}"><i></i></span>` : '');
 
 // Perilla de adorno (los ajustes que quedaron fijos en la captura NAM): a las 12, sin control.
@@ -107,9 +109,9 @@ function realStomp({ id, name, on, sub, toggle, knobs, look, title }) {
   return `<button type="button" class="fx real${on ? ' is-on' : ''}${sub === 'Vacío' ? ' empty' : ''}" data-fx="${id}" style="${style}" aria-label="${esc(name)}">
     <div class="rs k${Math.min(row.length, 4)}${L ? ` look kn-${L.knob}${L.finish ? ' fin-' + L.finish : ''}` : ''}">${screws}${jacks}<span class="led" aria-hidden="true"></span>
       <div class="kr">${rowHtml}</div>
-      <div class="plate"><b>${esc(title || name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</div>
+      <div class="plate"><b>${esc(title || name)}</b></div>
       ${big ? `<div class="kr big">${knob(big)}</div>` : footswitch(toggle, name)}
-    </div></button>`;
+    </div>${labels(name, sub || (title && title !== name ? title : ''))}</button>`;
 }
 function realAmp({ on, title, sub, refs, toggle, knobs, brand, look }) {
   const L = AMP_LOOKS[look] || AMP_LOOKS.brit;
@@ -120,13 +122,13 @@ function realAmp({ on, title, sub, refs, toggle, knobs, brand, look }) {
       <div class="ra-panel"><span class="ra-brand">${esc(brand)}</span><div class="kr">${panel}</div>
         ${toggle ? `<span class="ra-power" data-toggle="${toggle}" role="button" aria-label="Encender o apagar el ampli"><span class="led jewel"></span></span>` : '<span class="led jewel"></span>'}</div>
       <div class="ra-grill"><div class="ra-logo"><b${refs ? ' data-ref="amp-name"' : ''}>${esc(title)}</b><small>${esc(sub)}</small></div></div>
-    </div></button>`;
+    </div>${labels('Amp', '')}</button>`;
 }
 function realCab({ on, name, empty, refs, toggle }) {
   return `<button type="button" class="fx real${on ? ' is-on' : ''}${empty ? ' empty' : ''}" data-fx="cab" aria-label="Gabinete">
     <div class="rc">${corners}${jacks}<div class="rc-cloth"><span class="rc-cone"></span></div>
       <div class="rc-foot"><b class="rc-plate"${refs ? ' data-ref="cab-name"' : ''} title="${esc(name)}">${esc(name)}</b>${toggle ? `<span class="rc-power" data-toggle="${toggle}" role="button" aria-label="Encender o apagar el gabinete"><span class="led"></span></span>` : ''}</div>
-    </div></button>`;
+    </div>${labels('Cab', '')}</button>`;
 }
 /** Cables de parche con caída y clavijas, de jack a jack. */
 function patchCables(board, chain) {

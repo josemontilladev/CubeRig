@@ -6,5 +6,8 @@ export function fitChain(board, chain) {
   const w = chain.offsetWidth, h = chain.offsetHeight, bw = board.clientWidth, bh = board.clientHeight;
   if (!w || !h || !bw || !bh) return;
   const z = Math.max(0.45, Math.min(1.7, bw / w, (bh * 0.94) / h));
-  chain.style.zoom = String(Math.floor(z * 100) / 100);
+  const zz = Math.floor(z * 100) / 100;
+  chain.style.zoom = String(zz);
+  // Los rótulos de la vista «Pedales» compensan el zoom: se leen igual con la tabla grande o pequeña.
+  chain.style.setProperty('--unzoom', String(1 / zz));
 }

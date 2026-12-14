@@ -1,3 +1,5 @@
+- Para que la Cube Baby no tape a CubeRig en modo portátil: el bloque Salida («Out») tiene ahora «Ganancia pedalera», que sube la entrada de todas las escenas a la vez para compensar la perilla Volume de la pedalera más baja, y el Master llega hasta +18 dB (el limitador sigue evitando que sature).
+
 - Vista de pedales renovada: cada pieza del tablero lleva su tipo arriba y el modelo abajo, la pieza elegida brilla, y al abrirla aparece su panel de equipo grande con los mandos, el valor de cada uno en su cajita y un interruptor de encendido.
 
 - Si el audio estaba encendido al cerrar CubeRig, al abrirlo arranca solo (modo portátil). Si lo apagaste con el botón, se queda apagado.

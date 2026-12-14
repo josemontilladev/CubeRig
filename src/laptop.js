@@ -40,7 +40,7 @@ const BLOCKS = [
   { id: 'amp', name: 'Amp', kind: 'amp', desc: 'El amplificador: un modelo NAM (archivo .nam). Usa capturas de solo cabezal («amp» o «preamp») para poner tu propio gabinete después.' },
   { id: 'cab', name: 'Cab', kind: 'cab', desc: 'El gabinete: una IR en WAV a resolución completa (hasta 170 ms), sin el límite de la pedalera. Apágalo si el modelo NAM ya incluye gabinete («full rig»).' },
   { id: 'eq', name: 'EQ', kind: 'stomp', color: '#7a6bd0', desc: 'Ecualizador final y volumen de salida. Doble clic en una perilla la deja en su punto de partida.' },
-  { id: 'out', name: 'Salida', kind: 'stomp', desc: 'Volumen master: sube o baja todas las escenas y bancos a la vez, sin cambiar cómo suenan entre ellas. Un limitador a −1 dBFS evita que sature.' },
+  { id: 'out', name: 'Salida', kind: 'stomp', desc: 'Volumen master y ganancia de la pedalera: valen para todas las escenas y bancos a la vez, sin cambiar cómo suenan entre ellas. Un limitador a −1 dBFS evita que sature.' },
   { id: 'mod', name: 'Mod', kind: 'stomp', desc: 'Modulación: chorus, flanger, phaser, trémolo, vibrato, rotativo, uni-vibe, trémolo armónico o auto-wah. Arrástralo para cambiarlo de sitio: después del ampli suena como en el loop de efectos; antes, como un pedal delante del ampli.' },
   { id: 'delay', name: 'Delay', kind: 'stomp', desc: 'Delay al final de la cadena: de cinta, analógico (oscuro y saturado), digital (limpio), modulado, reverso o lo-fi. Al apagarlo, o al pasar a una escena sin delay, las repeticiones se cortan. «Tap» marca el tempo con la subdivisión elegida.' },
   { id: 'reverb', name: 'Reverb', kind: 'stomp', desc: 'Reverb después del delay: hall amplio, sala, plate, muelle como el de un ampli, gated o ambiente. Al apagarla, o al pasar a una escena sin reverb, la cola se corta.' },
@@ -187,6 +187,8 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 // Volumen master: uno para todas las escenas (no se guarda en cada escena).
 let master = ld('cuberig.lt.master', 0);
 function setMaster(v) { master = v; sv('cuberig.lt.master', v); send({ cmd: 'set', master: v }); }
+let inTrim = ld('cuberig.lt.intrim', 0);
+function setInTrim(v) { inTrim = v; sv('cuberig.lt.intrim', v); send({ cmd: 'set', input: S.p.input }); }
 function loadScenes() {
   const sc = ld('cuberig.lt.scenes', null);
   if (sc && Array.isArray(sc.list) && sc.list.length >= SCENE_N && sc.list.length % SCENE_N === 0) {
@@ -251,7 +253,9 @@ async function migrate() {
 }
 
 // ── Motor ────────────────────────────────────────────────────────────────
-const send = (m) => E?.send(m);
+// La «ganancia de la pedalera» (global) se suma a la entrada de cada escena: compensa bajar la perilla Volume
+// de la Cube Baby, que baja su sonido propio y también lo que manda al PC.
+const send = (m) => E?.send(m && m.cmd === 'set' && 'input' in m ? { ...m, input: m.input + inTrim } : m);
 let pending = 0;   // modelos/IR que el motor está cargando; la escena se aplica cuando acaba
 function usedKeys() {
   const nam = new Map(), ir = new Map();
@@ -1386,7 +1390,9 @@ function renderDetail() {
     add('compLevel', 'Nivel', { min: -12, max: 12, step: 0.5, def: 0, center: 0, fmt: fmtDb });
     kEl.insertAdjacentHTML('afterend', '<div class="tap-row"><span class="note" data-ref="gr">Compresión: —</span></div>');
   } else if (b.id === 'out') {
-    const kb = knob({ label: 'Master', spec: { min: -30, max: 6, step: 0.5, def: 0, center: 0, fmt: fmtDb }, onInput: setMaster }); kb.set(master); kEl.append(kb.el);
+    const kb = knob({ label: 'Master', spec: { min: -30, max: 18, step: 0.5, def: 0, center: 0, fmt: fmtDb }, onInput: setMaster }); kb.set(master); kEl.append(kb.el);
+    const kt = knob({ label: 'Ganancia pedalera', spec: { min: -12, max: 30, step: 0.5, def: 0, center: 0, fmt: fmtDb }, onInput: setInTrim }); kt.set(inTrim); kEl.append(kt.el);
+    kEl.insertAdjacentHTML('afterend', '<div class="tap-row"><span class="note">Para que la Cube Baby no tape a CubeRig: baja su perilla Volume (hacia las 9), sube «Ganancia pedalera» lo mismo que bajaste para que los amplis vuelvan a romper igual, y sube el Master. Su sonido propio queda muy por debajo; el limitador evita que sature.</span></div>');
   } else if (b.id === 'delay') {
     add('delayMs', 'Tiempo', { min: 60, max: 1200, step: 1, def: 380, fmt: fmtMs });
     add('delayFb', 'Repeticiones', { min: 0, max: 90, step: 1, def: 30, fmt: fmtPct });

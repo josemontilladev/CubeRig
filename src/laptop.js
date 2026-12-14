@@ -7,6 +7,7 @@
 // del navegador). Ajustes, modelos e IR se recuerdan en este equipo.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { DEF_P, WORSHIP, CLEAN_PAD, SOUND_BANKS } from './banks.js';
 import { fitChain } from './fit.js';
 import { stompHtml, ampHtml, cabHtml, cablesSvg, knobAngle, CAT } from './gear.js';
 import { icon } from './icons.js';
@@ -175,14 +176,6 @@ const FS_DEFAULT = { A: 'scene0', B: 'scene1', C: 'scene2' };
 const fsSaved = ld('cuberig.fsmap', {});
 const fsMap = { ...FS_DEFAULT, ...fsSaved, re: { ...FS_RE_DEFAULT, ...(fsSaved.re || {}) } };
 delete fsMap.repress;
-const DEF_P = { input: 0, gate: -62, gateOn: true, gateHold: 150, gateRelease: 150, gateRange: -80,
-  compOn: false, compSustain: 40, compAttack: 10, compLevel: 0, compBlend: 70, lowCut: 70, highCut: 9500,
-  pedalDrive: 0, pedal2Drive: 0, pedal3Drive: 0, pedalTone: 0, pedal2Tone: 0, pedal3Tone: 0,
-  ampDrive: 0, ampBass: 0, ampMid: 0, ampTreble: 0, ampPresence: 0, cabLevel: 0, lowMid: 0, highMid: 0, air: 0,
-  delayLowCut: 150, delayDuck: 0, delayRate: 0.55, reverbLowCut: 200, reverbDuck: 0, reverbMod: 30, reverbShimmer: 0, pedalMix: 100, pedal2Mix: 100, pedal3Mix: 100, pedalOn: true, ampOn: true, cabOn: true, bass: 0, mid: 0, treble: 0, presence: 0, volume: -6, pedalLevel: 0, ampLevel: 0, pedal2On: true, pedal3On: true, pedal2Level: 0, pedal3Level: 0,
-  delayOn: false, delayMs: 380, delayFb: 30, delayMix: 25, delayTone: 4.5, delayMod: 20, delaySub: 0.75,
-  reverbOn: false, reverbDecay: 2.5, reverbMix: 25, reverbPre: 20, reverbTone: 6,
-  modOn: false, modType: 0, modRate: 0.8, modDepth: 45, modMix: 50, modFb: 0, delayType: 0, reverbType: 0 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // Volumen master: uno para todas las escenas (no se guarda en cada escena).
 let master = ld('cuberig.lt.master', 0);
@@ -345,67 +338,11 @@ function addBank() {
   setScene(n + (S.sc.active % SCENE_N), 'bank');
   toast(`Banco ${banks()} creado (copia del banco ${b + 1})`);
 }
-// Banco Worship: clean con ambiente, lead con mucho delay y reverb, y overdrive, con lo que haya en la biblioteca.
-const WORSHIP = [
-  { name: 'Clean ambiente', amp: ['twin reverb · normal brillante', 'twin reverb', 'magnatone 59 · canal 1', 'deluxe-a2'], pedal: null, cab: ['twin reverb 2x12', 'us deluxe', 'deluxe reverb'],
-    p: { gate: -70, gateHold: 150, gateRelease: 200, gateRange: -70, compOn: true, compSustain: 25, compAttack: 15, compBlend: 60, compLevel: 0, lowCut: 100, highCut: 13000, cabLevel: 0,
-      bass: 0, lowMid: -2, mid: 0, highMid: 1, treble: -3, presence: -1, air: 1.5, volume: -7,
-      delayOn: true, delayMs: 450, delayFb: 25, delayMix: 12, delayTone: 6, delayMod: 25, delayRate: 0.6, delayLowCut: 250, delayDuck: 30, delaySub: 0.75,
-      reverbOn: true, reverbDecay: 3, reverbMix: 20, reverbPre: 30, reverbTone: 8, reverbLowCut: 300, reverbDuck: 20 } },
-  { name: 'Lead ambiente', amp: ['magnatone 59 · canal 2 brillante', 'magnatone', 'twin reverb'], pedal: ['ep boost', 'ts mini · boost', 'ts9'], cab: ['a30 64', 'us deluxe'],
-    p: { gate: -66, gateHold: 150, gateRelease: 200, gateRange: -75, compOn: true, compSustain: 30, compAttack: 20, compBlend: 45, compLevel: 0, lowCut: 90, highCut: 12500, cabLevel: 0,
-      bass: 1, lowMid: 0, mid: 0, highMid: 2, treble: 0, presence: 2, air: 3, volume: -8, pedalLevel: 0,
-      delayOn: true, delayMs: 450, delayFb: 30, delayMix: 22, delayTone: 5.5, delayMod: 30, delayRate: 0.5, delayLowCut: 300, delayDuck: 45, delaySub: 0.75,
-      reverbOn: true, reverbDecay: 4.5, reverbMix: 26, reverbPre: 45, reverbTone: 7, reverbLowCut: 350, reverbDuck: 30, reverbMod: 45, reverbShimmer: 10 } },
-  { name: 'Overdrive', amp: ['jcm900 · canal a g6', 'jcm900', 'jcm2000 crunch', 'jcm'], pedal: ['ep boost', 'ts mini · boost', 'ts9'], cab: ['uk v30', 'v30', 'brit 67'],
-    p: { gate: -62, gateHold: 100, gateRelease: 120, gateRange: -80, compOn: false, lowCut: 90, highCut: 11500, cabLevel: 0,
-      bass: 1.5, lowMid: 0, mid: 1.5, highMid: 1, treble: 0, presence: 1, air: 2, volume: -4.5, pedalLevel: 0,
-      delayOn: true, delayMs: 450, delayFb: 18, delayMix: 12, delayTone: 4.5, delayMod: 15, delayRate: 0.5, delayLowCut: 300, delayDuck: 40, delaySub: 0.75,
-      reverbOn: true, reverbDecay: 2.2, reverbMix: 16, reverbPre: 15, reverbTone: 6, reverbLowCut: 350, reverbDuck: 20 } },
-];
-// Las capturas «clean» (salvo el Twin) están al borde de romper: con −12 dB de entrada y +8 dB de nivel del ampli
-// quedan limpias (medido con un seno: Matchless de −22 a −28 dB de distorsión tocando fuerte, de −28 a −50 suave).
-const CLEAN_PAD = { input: -12, ampLevel: 8 };
-// Bancos de sonido: cada uno con un limpio, un lead con ambiente y un crunch, afinados con el analizador
-// (graves contenidos, brillo en 2–4 kHz y volúmenes igualados: el lead sale unos 2,5 dB por encima).
-const SOUND_BANKS = [
-  { id: 'worship', title: 'Worship', desc: 'Twin y JCM900', scenes: WORSHIP },
-  { id: 'ac30', title: 'AC30 brillante', desc: 'chime británico', scenes: [
-    // Ninguna captura de AC30 es limpia (todas saturan): el DC-30 limpio es la misma escuela (clase A, chime).
-    { name: 'AC30 clean', amp: ['match dc-30 clean bri', 'twin reverb · vibrato brillante'], pedal: null, cab: ['ac30 2x12'], p: { ...WORSHIP[0].p, ...CLEAN_PAD, treble: -1, presence: 2, air: 3, highMid: 0, volume: -7.5, lowMid: -3 } },
-    { name: 'AC30 lead', amp: ['ac30 · top boost'], pedal: ['klon + bb · poco gain'], cab: ['ac30 2x12 · b'], p: { ...WORSHIP[1].p, presence: 6, treble: 2, air: 5, highMid: 1, lowMid: -2, volume: -8.3 } },
-    { name: 'AC30 crunch', amp: ['ac30 · empujado'], pedal: ['ts mini · boost brillante'], cab: ['dc30 2x12'], p: { ...WORSHIP[2].p, volume: -4 } },
-  ] },
-  { id: 'markv', title: 'Mark V', desc: 'limpio de estudio', scenes: [
-    { name: 'Mark V clean', amp: ['mark v · clean'], pedal: null, cab: ['mesa · c414'], p: { ...WORSHIP[0].p, ...CLEAN_PAD, treble: -7, presence: -6, highMid: -3, air: -2, bass: 2, lowCut: 80, volume: -1.8, lowMid: -4 } },
-    { name: 'Mark V lead', amp: ['mark v · edge al romper'], pedal: ['ep boost'], cab: ['cali 90s · v30'], p: { ...WORSHIP[1].p, bass: 6, lowMid: 4, lowCut: 80, volume: -6.5 } },
-    { name: 'Mark V crunch', amp: ['mark v · crunch al romper'], pedal: ['ts mini · boost'], cab: ['os 4x12 · 57'], p: { ...WORSHIP[2].p, bass: 5, lowMid: 4, lowCut: 80, volume: -7 } },
-  ] },
-  { id: 'moderno', title: 'Moderno', desc: 'Shirley y King Kong', scenes: [
-    { name: 'Moderno clean', amp: ['king kong · canal 1 (60s)'], pedal: null, cab: ['212 bognar'], p: { ...WORSHIP[0].p, ...CLEAN_PAD, lowMid: -5, air: 3, presence: 1, volume: -11.3 } },
-    { name: 'Moderno lead', amp: ['dirty shirley mini · klon'], pedal: ['ep boost · brillante'], cab: ['friedman 4x12'], p: { ...WORSHIP[1].p, mid: 2, presence: 6, treble: 2, highMid: 3, volume: -9 } },
-    { name: 'Moderno crunch', amp: ['dirty shirley · crunch tight'], pedal: ['precision drive'], cab: ['friedman 4x12'], p: { ...WORSHIP[2].p, bass: -1, lowCut: 110, presence: 3, volume: -5 } },
-  ] },
-  { id: 'boutique', title: 'Boutique', desc: 'Magnatone y MIG50', scenes: [
-    { name: 'Boutique clean', amp: ['magnatone 59 · canal 1 brillante'], pedal: null, cab: ['dc30 negro 2x12'], p: { ...WORSHIP[0].p, ...CLEAN_PAD, treble: -1, presence: 1, air: 3, volume: -11.4 } },
-    { name: 'Boutique lead', amp: ['mig50 + sparkle drive'], pedal: ['ep boost'], cab: ['matchless 4x12'], p: { ...WORSHIP[1].p, bass: -1, lowCut: 110, presence: 4, highMid: 3, volume: -6 } },
-    { name: 'Boutique crunch', amp: ['badlander · crunch'], pedal: ['plumes · modo 1'], cab: ['mesa ex 4x12'], p: { ...WORSHIP[2].p, presence: 6, highMid: 3, treble: 4, volume: -9.2 } },
-  ] },
-  { id: 'matchless', title: 'Matchless', desc: 'Superchief y DC30', scenes: [
-    { name: 'Matchless clean', amp: ['superchief120 clean'], pedal: null, cab: ['dc30 2x12', 'matchless 4x12'], p: { ...WORSHIP[0].p, ...CLEAN_PAD, treble: 2, presence: 5, air: 3, highMid: 2, lowMid: 0, volume: -11.8 } },
-    { name: 'Matchless lead', amp: ['dc30 ch2 brt cut2 vol 35', 'dc30 ch2 brt'], pedal: ['ep boost'], cab: ['matchless 4x12'], p: { ...WORSHIP[1].p, highMid: 4, presence: 7, treble: 3, air: 4, lowMid: -5, volume: -9.5 } },
-    { name: 'Matchless crunch', amp: ['superchief120 crunch #1', 'superchief120'], pedal: null, cab: ['matchless 4x12'], p: { ...WORSHIP[2].p, highMid: 3, presence: 6, treble: 2, air: 3, volume: -9 } },
-  ] },
-  { id: 'matchcombo', title: 'Matchless combo', desc: 'HC30, Lightning y DC30', scenes: [
-    { name: 'HC30 clean', amp: ['matchless hc30 - clean', 'cf mtch clubman 35 clean 1'], pedal: null, cab: false, p: { ...WORSHIP[0].p, ...CLEAN_PAD, lowMid: -7, bass: -2, volume: -3.3 } },
-    { name: 'Lightning lead', amp: ['bmr - matchless lightning 15 altrock 1 nopedal', 'lightning 15'], pedal: ['klon + bb · poco gain'], cab: ['dc30 2x12'], p: { ...WORSHIP[1].p, lowMid: -8, bass: -2, lowCut: 120, presence: 4, treble: 3, air: 6, volume: -9 } },
-    { name: 'DC30 crunch', amp: ['dc30 ch2 fat cut2 vol 50', 'dc30 ch2 fat'], pedal: ['ts mini · boost brillante'], cab: ['matchless 4x12'], p: { ...WORSHIP[2].p, highMid: 3, presence: 6, treble: 2, volume: -9.5 } },
-  ] },
-];
 const CAB_PICK = ['dauntless', '2x12', '1x12', 'v30', 'greenback', 'blue'];
 // Crea (o renueva, si ya existe con los mismos nombres) un banco de sonido con lo que haya en la biblioteca.
 // quiet: sin avisos (para la creación automática, que da un solo aviso al final).
-async function addSoundBank(def, { auto = false, quiet = false, lib = null } = {}) {
+// batch: sin cambiar de escena ni recargar el motor (lo hace quien llama, una sola vez al final).
+async function addSoundBank(def, { auto = false, quiet = false, lib = null, batch = false } = {}) {
   if (!E?.libList) return false;
   lib = lib || await E.libList();
   const say = (t, bad) => { if (!quiet) toast(t, bad); };
@@ -436,17 +373,19 @@ async function addSoundBank(def, { auto = false, quiet = false, lib = null } = {
   // Si ya existe: la creación automática lo renueva (conservando la puerta medida); a mano se va a él.
   if (at >= 0) {
     if (!auto) { setScene(at, 'bank'); say(`El banco ${def.title} ya está en el banco ${bankOf(at) + 1}`); return true; }
-    scenes.forEach((x, j) => { const old = S.sc.list[at + j].p; x.p.gate = old.gate; x.p.gateOn = old.gateOn; });
+    // La puerta mira después de la entrada: se conserva el umbral medido, corregido por la entrada de cada escena.
+    scenes.forEach((x, j) => { const old = S.sc.list[at + j].p; x.p.gate = Math.round(old.gate - (old.input || 0) + (x.p.input || 0)); x.p.gateOn = old.gateOn; });
     S.sc.list.splice(at, SCENE_N, ...scenes);
   } else {
     // Si solo hay un banco y está vacío (sin modelos), ocupa su lugar; si no, va en un banco nuevo.
     const empty = banks() === 1 && S.sc.list.every((x) => !NAM_SLOTS.some((k) => x[k]?.key) && !x.cab?.key);
     if (!empty && banks() >= MAX_BANKS) { say(`Como mucho ${MAX_BANKS} bancos`, true); return false; }
     // La puerta medida con «Medir ruido» se mantiene en el banco nuevo.
-    const g = S.sc.list[0]?.p; if (g && !empty) scenes.forEach((x) => { x.p.gate = g.gate; x.p.gateOn = g.gateOn; });
+    const g = S.sc.list[0]?.p; if (g && !empty) scenes.forEach((x) => { x.p.gate = Math.round(g.gate - (g.input || 0) + (x.p.input || 0)); x.p.gateOn = g.gateOn; });
     at = empty ? 0 : S.sc.list.length;
     S.sc.list.splice(at, empty ? SCENE_N : 0, ...scenes);
   }
+  if (batch) return true;
   S.sc.active = -1;
   setScene(at, 'bank');
   pushAll(); prune(); noteLibrary();
@@ -455,23 +394,35 @@ async function addSoundBank(def, { auto = false, quiet = false, lib = null } = {
 }
 const addWorshipBank = (auto = false) => addSoundBank(SOUND_BANKS[0], { auto });
 // Una sola vez: añade los bancos de sonido que falten (el Worship se renueva si cambió su afinación).
-async function autoSoundBanks() {
+export async function autoSoundBanks() {
   if (!E?.libList) return;
-  const lib = await E.libList(); const made = [];
+  const lib = await E.libList(); const made = []; const keep = S.sc.active;
   if (!ld('cuberig.worship.lt3', false) && await addSoundBank(SOUND_BANKS[0], { auto: true, quiet: true, lib })) { sv('cuberig.worship.lt3', true); made.push(SOUND_BANKS[0].title); }
   // Cada banco se crea una sola vez (aunque luego lo borres), y solo si su ampli principal está en la biblioteca.
+  // Una vez (0.5.3): los bancos de fábrica que ya tienes se renuevan con el afinado medido (menos «plástico»).
+  if (!ld('cuberig.banks.tune1', false)) {
+    for (const d of SOUND_BANKS) {
+      const names = d.scenes.map((w) => w.name);
+      let has = false; for (let b = 0; b < banks(); b++) if (names.every((n, j) => S.sc.list[b * SCENE_N + j]?.name === n)) has = true;
+      if (has && await addSoundBank(d, { auto: true, quiet: true, lib, batch: true })) made.push(d.title + ' (renovado)');
+    }
+    sv('cuberig.banks.tune1', true);
+  }
   const done = new Set(ld('cuberig.banks.done', ld('cuberig.banks.v1', false) ? ['worship', 'ac30', 'markv', 'moderno', 'boutique'] : ['worship']));
-  const keep = S.sc.active;
   for (const d of SOUND_BANKS) {
     if (done.has(d.id)) continue;
     const has = lib.some((it) => it.kind === 'nam' && d.scenes[0].amp.some((w) => it.name.toLowerCase().includes(w)));
     if (!has) continue;
-    if (await addSoundBank(d, { auto: true, quiet: true, lib })) made.push(d.title);
+    if (await addSoundBank(d, { auto: true, quiet: true, lib, batch: true })) made.push(d.title);
     done.add(d.id);
   }
   sv('cuberig.banks.done', [...done]);
-  if (made.length && keep >= 0 && keep < S.sc.list.length) setScene(keep, 'bank');
-  if (made.length) toast(`Bancos de sonido nuevos: ${made.join(', ')}. Cámbialos con el selector de bancos.`);
+  // Todo de una vez: se guarda, el motor carga lo nuevo sin sonar y se sigue en la misma escena.
+  if (made.length) { saveScenes(); S.sc.active = -1; setScene(keep >= 0 && keep < S.sc.list.length ? keep : 0); pushAll(); prune(); noteLibrary(); }
+  if (made.length) {
+    const ren = made.filter((t) => t.endsWith('(renovado)')).length, nue = made.length - ren;
+    toast([nue ? `${nue} bancos de sonido nuevos` : '', ren ? `${ren} renovados con el sonido afinado` : ''].filter(Boolean).join(' y ') + '. Cámbialos con el selector de bancos.');
+  }
 }
 // «Medir ruido»: 2,5 s sin tocar; el umbral queda 8 dB por encima del ruido (tras la ganancia de entrada).
 const NOISE = { on: false, pk: -120 };
@@ -551,14 +502,19 @@ function copyScene(from, to) {
   toast(`${sceneLabel(from)} copiada en ${sceneLabel(to)} · ya estás en ella`);
 }
 
-let autoRunDone = false;
+let autoRunDone = false, banksDone = false;
+// Puesta en marcha con el motor: carga las escenas y, una vez por sesión, los bancos de sonido.
+// El aviso «ready» se pierde si el motor ya estaba arrancado (ventana recargada u otro módulo lo abrió antes):
+// por eso también vale la primera respuesta a «devices», que se pide al cargar.
+function engineUp(fresh) {
+  if (fresh || !banksDone) pushAll();
+  if (!banksDone) { banksDone = true; autoSoundBanks().catch((e) => console.error('autoSoundBanks', e)); }
+}
 E?.on((ev) => {
-  if (ev.ev === 'ready') {
-    send({ cmd: 'devices' }); pushAll();
-    autoSoundBanks();
-  }
+  if (ev.ev === 'ready') { send({ cmd: 'devices' }); engineUp(true); }
   else if (ev.ev === 'devices') {
     S.devices = ev; pickDefaults(); if (S.mode === 'laptop') paintTop();
+    if (!banksDone) engineUp(false);
     // Al abrir CubeRig: si el audio estaba encendido la última vez, arranca solo (para el directo).
     if (!autoRunDone) { autoRunDone = true; if (ld('cuberig.lt.autorun', false) && S.mode === 'laptop' && !S.running && !S.starting) setTimeout(() => { if (!S.running && !S.starting) startAudio(); }, 800); }
   }
@@ -1809,3 +1765,6 @@ export function initLaptop({ toast: t }) {
   // Al cerrar la ventana: deja el loopback de la pedalera como estaba.
   window.addEventListener('beforeunload', () => { if (S.running && S.loopbackWas) loopback(true); });
 }
+
+// Al cargar: pide los dispositivos (arranca el motor si hace falta; su respuesta pone en marcha escenas y bancos).
+send({ cmd: 'devices' });

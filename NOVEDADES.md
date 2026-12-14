@@ -1,3 +1,11 @@
+- Sonido más natural en todos los bancos: cada escena se afinó midiendo con el motor y una guitarra grabada. Se quitó el brillo artificial (aire y presencia altos) y los agudos por encima de 10 kHz que suenan a digital, sin apagar los clean. El corte de graves solo sube donde retumbaba. Los volúmenes quedan igualados entre bancos: los crunch, 1 dB por encima del clean, y los lead, 2,5 dB.
+
+- Diez bancos nuevos, cada uno con clean, lead y crunch: Tweed americano, AC15 chime, Británico, JVM, King Kong, Mesa clásico, Rock moderno, Fuzz y Twin, Ambient y Blues. Se añaden solos al abrir CubeRig.
+
+- Tus bancos de fábrica se renuevan una vez con el afinado nuevo. La puerta de ruido que mediste se conserva.
+
+- Corregido: el AC30 clean de la 0.5.2 llevaba dos gabinetes (el DC-30 limpio ya trae el suyo).
+
 - Los clean ya no rompen: casi todas las capturas «clean» (Matchless, HC30, Mark V, King Kong, Magnatone) estaban al borde de distorsionar. Ahora entran 12 dB más bajas al ampli y su nivel sube 8 dB, así que suenan igual de fuerte pero limpias. El compresor del clean es más suave (sustain 25).
 
 - AC30 clean usa el DC-30 limpio: ninguna captura de AC30 de la biblioteca es limpia de verdad.

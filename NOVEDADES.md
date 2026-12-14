@@ -1,3 +1,11 @@
+- Los clean ya no rompen: casi todas las capturas «clean» (Matchless, HC30, Mark V, King Kong, Magnatone) estaban al borde de distorsionar. Ahora entran 12 dB más bajas al ampli y su nivel sube 8 dB, así que suenan igual de fuerte pero limpias. El compresor del clean es más suave (sustain 25).
+
+- AC30 clean usa el DC-30 limpio: ninguna captura de AC30 de la biblioteca es limpia de verdad.
+
+- Menos delay y reverb: clean con delay 12 % y reverb 20 % de 3 s; lead con delay 22 % (repeticiones 30 %) y reverb 26 % de 4,5 s. Solo cambia en las escenas que seguían con los valores de fábrica; lo que retocaste a mano se respeta.
+
+- «Medir ruido» ajusta la puerta de cada escena según su propia entrada.
+
 - Para que la Cube Baby no tape a CubeRig en modo portátil: el bloque Salida («Out») tiene ahora «Ganancia pedalera», que sube la entrada de todas las escenas a la vez para compensar la perilla Volume de la pedalera más baja, y el Master llega hasta +18 dB (el limitador sigue evitando que sature).
 
 - Vista de pedales renovada: cada pieza del tablero lleva su tipo arriba y el modelo abajo, la pieza elegida brilla, y al abrirla aparece su panel de equipo grande con los mandos, el valor de cada uno en su cajita y un interruptor de encendido.
